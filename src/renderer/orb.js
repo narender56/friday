@@ -44,6 +44,8 @@ api.on('ui', (kind, p) => {
   else if (kind === 'chat:done' && p.channel === 'voice') showCaption('FRIDAY', reply.trim().split(/(?<=[.!?])\s+/).pop() || (p.ok ? '' : 'Something went wrong.'), 7000);
   else if (kind === 'caption') showCaption('FRIDAY', p.text, 5000);
   else if (kind === 'auth:needed') showCaption('FRIDAY', 'I need a Claude sign-in. Right-click me, then Settings.', 10000);
+  else if (kind === 'approval') showCaption('May I?', `${p.summary}. Say yes or no, or answer in the panel.`, 0);
+  else if (kind === 'approval:closed') caption.classList.remove('show');
 });
 
 api.on('asr:progress', (p) => {

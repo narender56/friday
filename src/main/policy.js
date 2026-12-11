@@ -1,10 +1,14 @@
-// FRIDAY is advisory: she reads, she never changes anything.
-// This policy runs as an Agent SDK PreToolUse hook, which overrides any "allow"
-// rule the loaded Claude Code settings carry (the project pre-approves git commit,
-// az boards writes, pipeline runs...). Deny by default; allow what is provably a read.
+// What FRIDAY may do, decided before every tool call (an Agent SDK PreToolUse hook, which
+// overrides any "allow" rule the loaded Claude Code settings carry).
+//   allow  what only reads: your project and chosen folders, the web, read-only commands and tools
+//   ask    everything that acts (commands, files, apps, AppleScript, clicks, keys, other tools):
+//          the user sees exactly what will happen and says yes or no, every time
+//   deny   the never list, whatever the answer would be: sudo, erasing disks, secrets, Claude's config
+// actionMode 'readonly' turns every "ask" into "deny" (FRIDAY as a pure adviser).
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
-const READ_BUILTINS = new Set(['Read', 'Grep', 'Glob', 'ToolSearch', 'LS']);
-const WEB_TOOLS = new Set(['WebSearch', 'WebFetch']);
 
 // Azure DevOps MCP tools: a read names one of these verbs and none of the write verbs.
 const ADO_READ = /(^|_)(get|list|search|query|show|my|backlog|backlogs|status|log|logs|iterations?|capacity|teams?|projects?|identity|ids|definitions?|builds?|repository|repo|branch|file|work_item|work_items|pull_request|pull_request_org|pull_request_thread|commits|wiki|alerts?|alert_details|artifact|testplan|work)(_|$)/;
@@ -110,46 +114,142 @@ export function isReadOnlyBash(command) {
   return Boolean(parts) && parts.every((x) => x && isReadOnlySimple(x));
 }
 
-// --- the decision -----------------------------------------------------------
-export function decide(toolName, input, { allowWeb = false, mcpTools = new Map() } = {}) {
-  if (READ_BUILTINS.has(toolName)) return allow();
-  if (WEB_TOOLS.has(toolName)) return allowWeb ? allow() : deny('Web access is off in FRIDAY settings.');
+// --- the never list ------------------------------------------------------------
+const HOME = os.homedir();
+const SECRET_PATHS = ['.ssh', '.aws', '.gnupg', '.netrc', '.docker/config.json', '.kube/config', '.config/gh', 'Library/Keychains', 'Library/Application Support/FRIDAY/secrets.bin'].map((p) => path.join(HOME, p));
+const PROTECTED_WRITES = [path.join(HOME, '.claude'), path.join(HOME, '.claude.json')];
+const NEVER_COMMANDS = [
+  [/(^|[\s;&|(])sudo\s/, 'sudo'],
+  [/\brm\s+(-[a-zA-Z]*\s+)*(\/|~|\$HOME)\/?(\s|$)/, 'deleting your home or the whole disk'],
+  [/\bdiskutil\s+(erase|zero|secureErase|partition|apfs\s+delete)/i, 'erasing a disk'],
+  [/\bmkfs\b|\bdd\s+.*of=\/dev\//, 'writing to a raw disk'],
+  [/\bsecurity\s+(find-[a-z-]*password|dump-keychain|export)\b/, 'reading Keychain secrets'],
+  [/\b(curl|wget)\b[^|]*\|\s*(sudo\s+)?(sh|bash|zsh)\b/, 'running a script straight from the internet'],
+  [/\bcsrutil\b|\bspctl\s+--master-disable/, 'turning off macOS protections'],
+  [/:\(\)\s*\{\s*:\|:&\s*\};:/, 'a fork bomb'],
+  [/(\.ssh\/|Keychains|\.aws\/credentials|\.netrc|\.gnupg)/, 'touching your keys and credentials'],
+];
+
+const expand = (p) => path.resolve(String(p || '').replace(/^~(?=$|\/)/, HOME));
+const inside = (p, dir) => {
+  const rel = path.relative(dir, p);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+};
+
+export function neverReason(toolName, input = {}) {
   if (toolName === 'Bash') {
-    return isReadOnlyBash(input?.command)
-      ? allow()
-      : deny('FRIDAY only runs read-only commands: git log/show/diff/status/rev-parse/branch (also with -C, && and pipes into head, grep, wc), the status tools, az ... show/list/query. No redirects or command substitution. For anything else, name the Claude Code command the user should run.');
+    const c = String(input.command || '');
+    for (const [re, what] of NEVER_COMMANDS) if (re.test(c)) return what;
   }
-  if (toolName.startsWith('mcp__friday__')) return allow();
+  const file = input.file_path || input.notebook_path || input.path;
+  if (file) {
+    const f = expand(file);
+    if (SECRET_PATHS.some((d) => inside(f, d))) return 'touching your keys and credentials';
+    if (['Write', 'Edit', 'MultiEdit', 'NotebookEdit'].includes(toolName) && PROTECTED_WRITES.some((d) => inside(f, d))) return "changing your Claude Code configuration";
+  }
+  if (toolName === 'mcp__friday__run_applescript' && /do shell script[^"]*"[^"]*sudo|with administrator privileges/i.test(String(input.script || ''))) return 'running as administrator';
+  return null;
+}
+
+// --- what an action is, in words -------------------------------------------------
+const short = (v, n = 160) => {
+  const t = String(v ?? '').replace(/\s+/g, ' ').trim();
+  return t.length > n ? `${t.slice(0, n - 1)}…` : t;
+};
+
+export function describe(toolName, input = {}) {
+  const f = input.file_path || input.notebook_path || input.path;
+  switch (toolName) {
+    case 'Bash':
+      return { category: 'shell', summary: input.description ? `Run a command: ${short(input.description, 80)}` : 'Run a command', detail: input.command };
+    case 'Write':
+      return { category: 'files', summary: `${fileExists(f) ? 'Overwrite' : 'Create'} ${tidy(f)}`, detail: short(input.content, 400) };
+    case 'Edit':
+    case 'MultiEdit':
+      return { category: 'files', summary: `Edit ${tidy(f)}`, detail: input.old_string !== undefined ? `replace: ${short(input.old_string, 160)}\nwith: ${short(input.new_string, 160)}` : '' };
+    case 'NotebookEdit':
+      return { category: 'files', summary: `Edit notebook ${tidy(f)}`, detail: '' };
+    case 'Read':
+    case 'Grep':
+    case 'Glob':
+      return { category: 'read-outside', summary: `Read ${tidy(f || input.pattern)}`, detail: input.pattern ? `looking for: ${short(input.pattern, 80)}` : '' };
+    case 'mcp__friday__screenshot':
+      return { category: 'screen', summary: 'Look at your screen', detail: 'A screenshot is sent to Claude so she can see what is there.' };
+    case 'mcp__friday__click':
+      return { category: 'computer', summary: `${input.double ? 'Double-click' : input.button === 'right' ? 'Right-click' : 'Click'} ${input.what ? `“${short(input.what, 60)}”` : ''} at ${Math.round(input.x)}, ${Math.round(input.y)}`, detail: '' };
+    case 'mcp__friday__type_text':
+      return { category: 'computer', summary: `Type “${short(input.text, 80)}”`, detail: input.text.length > 80 ? input.text : '' };
+    case 'mcp__friday__press_keys':
+      return { category: 'computer', summary: `Press ${input.keys}`, detail: input.why || '' };
+    case 'mcp__friday__scroll':
+      return { category: 'computer', summary: `Scroll ${input.dy > 0 ? 'down' : 'up'}${input.dx ? ` and ${input.dx > 0 ? 'right' : 'left'}` : ''}`, detail: '' };
+    case 'mcp__friday__open_app':
+      return { category: 'apps', summary: `Open ${input.name}`, detail: '' };
+    case 'mcp__friday__open_url':
+      return { category: 'apps', summary: `Open ${short(input.url, 100)}`, detail: input.app ? `in ${input.app}` : '' };
+    case 'mcp__friday__run_applescript':
+      return { category: 'script', summary: input.purpose ? `Run an AppleScript: ${short(input.purpose, 80)}` : 'Run an AppleScript', detail: input.script };
+    default: {
+      const m = toolName.match(/^mcp__(.+?)__(.+)$/);
+      if (m) return { category: `tool:${m[1]}`, summary: `${m[1]}: ${m[2].replace(/_/g, ' ')}`, detail: short(JSON.stringify(input), 400) };
+      return { category: `tool:${toolName}`, summary: `Use ${toolName}`, detail: short(JSON.stringify(input), 400) };
+    }
+  }
+}
+
+function fileExists(f) {
+  return Boolean(f) && fs.existsSync(expand(f));
+}
+const tidy = (p) => (p ? String(p).replace(HOME, '~') : 'files');
+
+// --- the decision -----------------------------------------------------------
+const FRIDAY_READS = new Set(['recent_activity', 'meeting_transcript', 'journal_read', 'journal_note', 'permissions']);
+const READ_TOOLS = new Set(['Read', 'Grep', 'Glob', 'LS']);
+
+export function decide(toolName, input = {}, { allowWeb = false, mcpTools = new Map(), actionMode = 'ask', readFolders = [], projectDir = '' } = {}) {
+  const never = neverReason(toolName, input);
+  if (never) return deny(`Never allowed, even with your permission: ${never}.`);
+
+  const act = (msg) => (actionMode === 'readonly' ? deny(msg) : ask(describe(toolName, input)));
+
+  if (toolName === 'ToolSearch' || toolName === 'TodoWrite') return allow();
+  if (READ_TOOLS.has(toolName)) {
+    const target = input.file_path || input.path;
+    if (!target) return allow(); // searching from the project folder
+    const f = expand(target);
+    const folders = [projectDir, ...readFolders].filter(Boolean).map(expand);
+    return folders.some((d) => inside(f, d)) ? allow() : act(`${tidy(target)} is outside the folders FRIDAY reads.`);
+  }
+  if (toolName === 'WebSearch' || toolName === 'WebFetch') return allowWeb ? allow() : act('Web access is off in FRIDAY settings.');
+  if (toolName === 'Bash') return isReadOnlyBash(input.command) ? allow() : act('FRIDAY is set to read only: she runs only commands that read.');
+  if (toolName.startsWith('mcp__friday__')) {
+    return FRIDAY_READS.has(toolName.slice('mcp__friday__'.length)) ? allow() : act('FRIDAY is set to read only: she does not use the screen, apps or keyboard.');
+  }
   if (toolName.startsWith('mcp__azure-devops__')) {
-    const name = toolName.slice('mcp__azure-devops__'.length);
-    return isReadOnlyAdoTool(name)
-      ? allow()
-      : deny('FRIDAY never writes to Azure DevOps. Board changes happen in Claude Code, through the command the project defines for them.');
+    return isReadOnlyAdoTool(toolName.slice('mcp__azure-devops__'.length)) ? allow() : act('FRIDAY is set to read only: board changes happen in Claude Code.');
   }
   const m = toolName.match(/^mcp__([^_]+(?:_[^_]+)*?)__(.+)$/);
-  if (m) {
-    return isReadOnlyMcpTool(m[2], mcpTools.get(toolName))
-      ? allow()
-      : deny(`FRIDAY only uses tools that read. ${m[2]} (from ${m[1]}) can change something, so it is done in Claude Code, not by FRIDAY.`);
-  }
-  return deny(`FRIDAY does not use ${toolName}: she is read-only and advisory.`);
+  if (m) return isReadOnlyMcpTool(m[2], mcpTools.get(toolName)) ? allow() : act(`FRIDAY is set to read only: ${m[2]} (from ${m[1]}) can change something.`);
+  // Write, Edit, NotebookEdit and anything else: an action
+  return act(`FRIDAY is set to read only: she does not use ${toolName}.`);
 }
 
 const allow = () => ({ behavior: 'allow' });
 const deny = (message) => ({ behavior: 'deny', message });
+const ask = (what) => ({ behavior: 'ask', ...what });
 
-// The Agent SDK hook shape: deny overrides any allow rule from loaded settings.
-export function preToolUseHook(getOpts) {
+// The Agent SDK hook: allow, deny, or wait for the user's answer. Its "allow" also stands in for
+// Claude Code's own prompts (FRIDAY has no terminal to show them in); its "deny" beats any allow rule.
+// approve(request) resolves to 'allow' | 'deny' (and handles "allow for this conversation").
+export function preToolUseHook(getOpts, approve) {
   return async (input) => {
     if (input?.hook_event_name !== 'PreToolUse') return {};
     const d = decide(input.tool_name, input.tool_input, getOpts());
-    if (d.behavior === 'allow') return {};
-    return {
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: 'deny',
-        permissionDecisionReason: d.message,
-      },
-    };
+    const out = (decision, reason) => ({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason } });
+    if (d.behavior === 'allow') return out('allow', 'FRIDAY: reading');
+    if (d.behavior === 'deny') return out('deny', d.message);
+    const answer = await approve({ id: input.tool_use_id, tool: input.tool_name, category: d.category, summary: d.summary, detail: d.detail || '' });
+    if (answer === 'allow') return out('allow', 'The user allowed it.');
+    return out('deny', answer === 'timeout' ? 'The user did not answer, so it was not done. Ask again if it is still needed.' : 'The user said no. Do not try another way to do the same thing; ask what they would like instead.');
   };
 }

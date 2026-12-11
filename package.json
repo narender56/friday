@@ -13,7 +13,9 @@
     "auth-status": "node scripts/login.mjs status",
     "ask": "node scripts/ask.mjs",
     "test": "node scripts/selftest.mjs",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "postinstall": "node scripts/build-native.mjs",
+    "build-native": "node scripts/build-native.mjs"
   },
   "engines": {
     "node": ">=20"

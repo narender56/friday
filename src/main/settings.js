@@ -15,7 +15,9 @@ export const DEFAULTS = {
   sessionId: null, // the Agent SDK session FRIDAY resumes, so the conversation survives a restart
   excludeMcpServers: [], // user-level MCP servers from ~/.claude.json NOT to start
   adoAuth: 'azcli', // how FRIDAY's copy of the Azure DevOps server signs in: azcli | inherit
-  allowWeb: false, // WebSearch/WebFetch: off by default (privacy, prompt injection)
+  allowWeb: true, // WebSearch/WebFetch without asking
+  actionMode: 'ask', // ask: every action waits for your yes | readonly: she only reads and advises
+  readFolders: ['~/Documents', '~/Desktop', '~/Downloads', '~/projects'], // read without asking, besides the project
   // Voice
   wakeWord: 'friday',
   wakeWordEnabled: true,

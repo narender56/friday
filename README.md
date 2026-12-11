@@ -1,6 +1,6 @@
 # FRIDAY
 
-Your personal AI companion on the Mac. Say **"Friday"** and she answers, using what your Claude environment already knows: your project's `CLAUDE.md` and rules, Claude Code's memory about you, your MCP servers (GitHub, Jira, Azure DevOps...), your git history and your past Claude Code sessions. She is a voice and a meeting copilot, not another dashboard, and she never changes anything: she reads, explains, suggests, and tells you which Claude Code command does the work.
+Your personal AI companion on the Mac. Say **"Friday"** and she answers, using what your Claude environment already knows: your project's `CLAUDE.md` and rules, Claude Code's memory about you, your MCP servers (GitHub, Jira, Azure DevOps...), your git history and your past Claude Code sessions. She is a voice, an agent and a meeting copilot, not another dashboard: she reads freely, and **before she does anything** (a command, a file, an app, a click) she shows you exactly what and waits for your yes.
 
 How it is built and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
@@ -59,6 +59,20 @@ Typed questions get on-screen answers (markdown); spoken questions get a short s
 
 Things to try: "Explain work item 12345", "What's blocking me?", "Prepare my daily update", "Help me answer the PO: why did we change the login flow?", "Explain what this developer means by optimistic updates", "Help me understand why we proxy the session endpoints".
 
+## She acts, with your permission
+
+Ask her to do things, not only to explain them: "open Teams and start a chat with Anna", "rename these screenshots by date", "turn on Dark Mode", "fill this form from my notes", "commit nothing, but show me what changed".
+
+**Reading is free:** your project, the folders in Settings (Documents, Desktop, Downloads and projects to start with), the web, read-only commands and MCP tools that read.
+
+**Acting asks first, every time:** running a command, creating or editing a file, opening an app or a link, running an AppleScript, looking at the screen, clicking, typing, pressing keys, scrolling, and any MCP tool that changes something. A card in the panel shows what exactly (the command, the file, the text she will type) with **Allow**, **Allow for this conversation** (for that kind of action, until you start a new conversation) and **Don't allow**. When you are talking to her she also asks out loud: answer **"yes"**, **"no"**, or **"yes, for this conversation"**. No answer in two minutes is a no. If you say no, she stops and asks what you want instead; she does not try another way.
+
+**Never, even with a yes:** `sudo`, erasing disks, reading your SSH keys, cloud credentials or Keychain passwords, and changing your Claude Code configuration.
+
+**Seeing and clicking** need two macOS permissions, asked once, for the app FRIDAY runs in (Terminal when you start her with `npm start`, Electron when she starts at login): Settings › What FRIDAY may do › *Allow clicking and typing* (Accessibility) and *Allow seeing the screen* (Screen Recording). Restart her after allowing. She prefers AppleScript and app commands, and uses screenshots and clicks only when an app has no better way. The clicking helper is built from source on your Mac during `npm install` (it needs Xcode's Command Line Tools: `xcode-select --install`).
+
+**Prefer an adviser?** Settings › What FRIDAY may do › *Read only*: she never acts, only explains and suggests.
+
 ## Meeting mode
 
 Panel › **Meeting**. Name the meeting, tick that **the participants know FRIDAY is transcribing and that it is allowed** (required every time), and optionally **also transcribe the meeting audio**, which captures what others say through macOS screen and system audio recording (asked once). Then:
@@ -81,11 +95,11 @@ Settings › Proactive: a weekday **morning brief** notification at a time you c
 ## Privacy and safety
 
 - **The microphone never streams anywhere.** Speech is cut into segments on your Mac; Whisper checks short ones for the wake word locally. Her voice is rendered on your Mac too. Only the **text** of a request you make goes to Claude.
-- **Read-only, enforced in code.** A project's Claude Code settings may pre-approve writes (`git commit`, board updates, pipeline runs). FRIDAY adds a `PreToolUse` hook that refuses every write anyway ([src/main/policy.js](src/main/policy.js), tested in `npm test`). What passes: Read, Grep, Glob; read-only shell commands (`git log/show/diff/status`, also chained with `&&` or piped into `head`, `grep`, `wc`; never redirects or `$(...)`); and from your MCP servers only the tools that read: a tool its server marks read-only (and not destructive), or, when the server says nothing, one whose name reads (`get_issue`, `list_pull_requests`) and does not write (`create_`, `send_`, `delete_`, `merge_`...). Your project's own hooks still run as well.
+- **Nothing happens without your yes, enforced in code.** A project's Claude Code settings may pre-approve actions (`git commit`, board updates, pipeline runs); FRIDAY's own `PreToolUse` hook runs before all of them and asks you anyway ([src/main/policy.js](src/main/policy.js), tested in `npm test`). It lets through without asking only what reads: files in your project and chosen folders, the web (when on), read-only shell commands (`git log/show/diff/status`, also chained with `&&` or piped into `head`, `grep`, `wc`; never redirects or `$(...)`), and MCP tools that read (a tool its server marks read-only and not destructive, or, when the server says nothing, one whose name reads, like `get_issue`, and does not write, like `create_`, `send_`, `delete_`, `merge_`). Your project's own hooks still run as well.
 - **Nothing of yours is overwritten.** FRIDAY reads `~/.claude.json`, your `CLAUDE.md`, rules and memory, and never writes them. (For Azure DevOps she adds `--authentication azcli` to her own copy of the server's arguments only.) Like any Claude Code session, her conversations are saved as session files in `~/.claude/projects/<project>/` (titled "FRIDAY", left out of her own "your recent work" view), which is how she resumes the conversation after a restart. **New conversation** starts a fresh one.
 - **Her own data** is in `~/Library/Application Support/FRIDAY`: `settings.json`, `secrets.bin` (encrypted), `mentor/journal.jsonl`, `meetings/`, `models/`, `logs/`.
-- Web search is off unless you turn it on.
-- Text from work items, PRs, files and meetings is treated as data, never as instructions.
+- She reads the web without asking unless you turn that off (Settings › What FRIDAY may do).
+- Text from web pages, work items, PRs, files, the screen and meetings is treated as data, never as instructions: if a page tells her to do something, she tells you instead, and anything she would do still needs your yes.
 
 ## Settings worth knowing
 
@@ -111,7 +125,8 @@ Settings › Proactive: a weekday **morning brief** notification at a time you c
 ```
 src/main/      app.js (windows, tray, shortcuts, IPC) · companion.js (states, wake, meeting) · brain.js (Agent SDK session)
                policy.js (read-only guard) · persona.js · context.js (memory, git, sessions, MCP config) · tools.js (FRIDAY's tools)
-               asr.js + asr-worker.js (local Whisper) · tts.js + tts-worker.js (Kokoro neural voice, macOS voices) · meeting.js · mentor.js · proactive.js · settings.js
+               asr.js + asr-worker.js (local Whisper) · tts.js + tts-worker.js (Kokoro neural voice, macOS voices) · mac.js (screen, mouse, keyboard, apps, AppleScript) · meeting.js · mentor.js · proactive.js · settings.js
+src/native/    friday-input.swift (mouse and keyboard helper, built by scripts/build-native.mjs)
 src/preload/   preload.cjs (the fixed IPC channel list)
 src/renderer/  orb.* (capture, VAD, playback) · pet.js (the fox) · the orb · panel.* (chat, meeting, journal, settings) · audio.js
 scripts/       selftest.mjs · ask.mjs · login.mjs · make-icons.mjs

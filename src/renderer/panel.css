@@ -344,6 +344,33 @@ button.danger {
   border: none;
   color: var(--muted);
 }
+.approval {
+  margin: 8px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: rgba(255, 190, 90, 0.1);
+  border: 1px solid rgba(255, 190, 90, 0.55);
+}
+.approval .kind {
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--warn);
+}
+.approval strong {
+  display: block;
+  margin: 3px 0 6px;
+}
+.approval pre {
+  max-height: 140px;
+  overflow: auto;
+  white-space: pre-wrap;
+  background: rgba(0, 0, 0, 0.35);
+  padding: 7px 8px;
+  border-radius: 8px;
+  font: 11px/1.4 ui-monospace, 'SF Mono', Menlo, monospace;
+  margin: 0 0 6px;
+}
 .step {
   margin: 10px 0;
   padding: 10px 12px;

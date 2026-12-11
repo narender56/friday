@@ -10,7 +10,8 @@ import { persona } from './persona.js';
 import { readMemory, userMcpServers, gitIdentity } from './context.js';
 import { fridayTools } from './tools.js';
 
-const BUILTIN_TOOLS = ['Read', 'Grep', 'Glob', 'Bash'];
+const BUILTIN_TOOLS = ['Read', 'Grep', 'Glob', 'Bash', 'Write', 'Edit', 'WebSearch', 'WebFetch'];
+const APPROVAL_TIMEOUT_MS = 120000;
 
 export class Brain extends EventEmitter {
   constructor({ settings, mentor, meeting, logDir }) {
@@ -26,6 +27,8 @@ export class Brain extends EventEmitter {
     this.busy = false;
     this.status = { ready: false, auth: 'unknown', mcp: [] };
     this.mcpTools = new Map(); // mcp__server__tool -> the annotations its server declares
+    this.grants = new Set(); // kinds of action allowed "for this conversation"
+    this.approver = null; // (request) => Promise<'allow' | 'allow-session' | 'deny'>, set by the app
   }
 
   #log(line) {
@@ -49,15 +52,19 @@ export class Brain extends EventEmitter {
     const env = { ...process.env, CLAUDE_AGENT_SDK_CLIENT_APP: 'friday/0.1.0' };
     const key = this.settings.getSecret('anthropicApiKey');
     if (key) env.ANTHROPIC_API_KEY = key;
-    const tools = s.allowWeb ? [...BUILTIN_TOOLS, 'WebSearch', 'WebFetch'] : BUILTIN_TOOLS;
-    const policyOpts = () => ({ allowWeb: this.settings.get('allowWeb'), mcpTools: this.mcpTools });
+    const tools = BUILTIN_TOOLS; // the policy decides what each call may do
+    const policyOpts = () => {
+      const c = this.settings.get();
+      return { allowWeb: c.allowWeb, mcpTools: this.mcpTools, actionMode: c.actionMode, readFolders: c.readFolders || [], projectDir: c.projectDir };
+    };
+    const approve = (req) => this.#approve(req);
     return {
       cwd: s.projectDir,
       model: s.model,
       effort: s.effort,
       // The same instructions, rules, hooks and skills Claude Code uses in this project.
       settingSources: ['user', 'project', 'local'],
-      systemPrompt: { type: 'preset', preset: 'claude_code', append: persona({ userName: name, projectDir: s.projectDir, memoryText: memory.text }) },
+      systemPrompt: { type: 'preset', preset: 'claude_code', append: persona({ userName: name, projectDir: s.projectDir, memoryText: memory.text, actionMode: s.actionMode }) },
       tools,
       // Only these MCP servers: the user's own (read live from ~/.claude.json) and FRIDAY's tools.
       // strictMcpConfig keeps the project's Playwright server from starting for a voice question.
@@ -65,8 +72,17 @@ export class Brain extends EventEmitter {
       strictMcpConfig: true,
       permissionMode: 'default',
       // Deny overrides the project's pre-approved writes (git commit, az boards, pipeline runs).
-      hooks: { PreToolUse: [{ hooks: [preToolUseHook(policyOpts)] }] },
-      canUseTool: async (toolName, input) => decide(toolName, input, policyOpts()),
+      // Folders she reads without asking (the project is the working folder).
+      additionalDirectories: (s.readFolders || []).map((f) => f.replace(/^~(?=$|\/)/, process.env.HOME)).filter((f) => fs.existsSync(f)),
+      // Every tool call passes here first: reads go on, actions wait for the user's yes, the never
+      // list is refused. A long timeout, because the hook waits for a person.
+      hooks: { PreToolUse: [{ hooks: [preToolUseHook(policyOpts, approve)], timeout: Math.ceil(APPROVAL_TIMEOUT_MS / 1000) + 30 }] },
+      canUseTool: async (toolName, input, { toolUseID } = {}) => {
+        const d = decide(toolName, input, policyOpts());
+        if (d.behavior !== 'ask') return d;
+        const answer = await approve({ id: toolUseID || `${Date.now()}`, tool: toolName, category: d.category, summary: d.summary, detail: d.detail || '' });
+        return answer === 'allow' ? { behavior: 'allow' } : { behavior: 'deny', message: 'The user said no.' };
+      },
       includePartialMessages: true,
       resume: s.sessionId || undefined,
       title: 'FRIDAY',
@@ -147,6 +163,25 @@ export class Brain extends EventEmitter {
     }
   }
 
+  // One question to the user per action, unless they already said "for this conversation".
+  async #approve(req) {
+    if (this.grants.has(req.category)) {
+      this.#log(`approved (conversation) ${req.category}: ${req.summary}`);
+      return 'allow';
+    }
+    if (!this.approver) return 'deny';
+    let timer;
+    const answer = await Promise.race([this.approver(req), new Promise((r) => (timer = setTimeout(() => r('timeout'), APPROVAL_TIMEOUT_MS)))]);
+    clearTimeout(timer);
+    this.emit('approval-closed', { id: req.id, answer });
+    this.#log(`approval ${answer} ${req.category}: ${req.summary}`);
+    if (answer === 'allow-session') {
+      this.grants.add(req.category);
+      return 'allow';
+    }
+    return answer;
+  }
+
   #handleError(err) {
     this.#log(`assistant error ${err}`);
     if (String(err).includes('auth')) {
@@ -201,6 +236,7 @@ export class Brain extends EventEmitter {
 
   // Start a fresh conversation (the old one stays in Claude Code's history).
   async reset() {
+    this.grants.clear();
     const q = this.q;
     this.q = null;
     this.turns = [];
@@ -213,6 +249,7 @@ export class Brain extends EventEmitter {
 
   // Settings that shape the session (model, project, web access) need a new process.
   async restart() {
+    this.grants.clear();
     const q = this.q;
     this.q = null;
     try {

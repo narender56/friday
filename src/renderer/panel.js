@@ -112,6 +112,8 @@ api.on('ui', (kind, p) => {
     if (live && MEETING_CHANNELS.has(live.channel)) finishCard(live);
     live = null;
   } else if (kind === 'auth:needed') showAuthBanner();
+  else if (kind === 'approval') showApproval(p);
+  else if (kind === 'approval:closed') document.getElementById(`ap-${p.id}`)?.remove();
   else if (kind === 'voice:log') voiceLog.unshift(p), (voiceLog.length = Math.min(voiceLog.length, 25)), renderVoiceLog();
   else if (kind === 'meeting:assist') tab('meeting');
 });
@@ -163,6 +165,31 @@ async function showAuthBanner() {
   s.textContent = 'Settings';
   s.onclick = () => tab('settings');
   b.append(btn, ' ', s);
+}
+
+// --- permission before every action ---
+const KIND = { shell: 'Command', files: 'Files', 'read-outside': 'Read', screen: 'Screen', computer: 'Mouse and keyboard', apps: 'Apps and links', script: 'AppleScript' };
+function showApproval(req) {
+  tab('chat');
+  const el = document.createElement('div');
+  el.className = 'approval';
+  el.id = `ap-${req.id}`;
+  el.innerHTML = '<div class="kind"></div><strong></strong><pre hidden></pre><div class="row wrap"><button class="primary" data-a="allow">Allow</button><button data-a="allow-session">Allow for this conversation</button><span class="grow"></span><button class="danger" data-a="deny">Don’t allow</button></div>';
+  el.querySelector('.kind').textContent = `FRIDAY asks · ${KIND[req.category] || req.category.replace(/^tool:/, '')}`;
+  el.querySelector('strong').textContent = req.summary;
+  if (req.detail) {
+    const pre = el.querySelector('pre');
+    pre.hidden = false;
+    pre.textContent = req.detail;
+  }
+  el.querySelectorAll('button').forEach((b) => {
+    b.onclick = () => {
+      api.send('approval:answer', { id: req.id, answer: b.dataset.a });
+      el.remove();
+    };
+  });
+  $('approvals').append(el);
+  el.scrollIntoView({ block: 'nearest' });
 }
 
 // --- meeting -----------------------------------------------------------------------------------------
@@ -302,7 +329,7 @@ $('voice-check').addEventListener('toggle', async () => {
 
 // --- settings --------------------------------------------------------------------------------------------
 let s = null;
-const FIELDS = ['projectDir', 'model', 'voiceModel', 'effort', 'allowWeb', 'wakeWord', 'micDeviceId', 'voice', 'rate', 'wakeWordEnabled', 'micMuted', 'speakReplies', 'followUp', 'showCaptions', 'meetingOutputDeviceId', 'openAtLogin', 'avatar'];
+const FIELDS = ['actionMode', 'projectDir', 'model', 'voiceModel', 'effort', 'allowWeb', 'wakeWord', 'micDeviceId', 'voice', 'rate', 'wakeWordEnabled', 'micMuted', 'speakReplies', 'followUp', 'showCaptions', 'meetingOutputDeviceId', 'openAtLogin', 'avatar'];
 
 async function loadSettings() {
   s = await api.invoke('settings:get');
@@ -322,6 +349,8 @@ async function loadSettings() {
   $('s-voice').value = voices.current;
   $('s-rate-v').textContent = s.rate;
   for (const [k, v] of Object.entries(s.hotkeys)) $(`hk-${k}`) && ($(`hk-${k}`).value = v);
+  $('s-readFolders').value = (s.readFolders || []).join('\n');
+  renderPerms(await api.invoke('perm:status'));
   $('p-morningBrief').checked = s.proactive.morningBrief;
   $('p-morningBriefTime').value = s.proactive.morningBriefTime;
   $('p-learningTopic').checked = s.proactive.learningTopic;
@@ -375,6 +404,13 @@ for (const k of ['activate', 'panel', 'stop', 'helpAnswer']) $(`hk-${k}`).addEve
 $('p-morningBrief').onchange = (e) => save({ proactive: { morningBrief: e.target.checked } });
 $('p-morningBriefTime').onchange = (e) => save({ proactive: { morningBriefTime: e.target.value } });
 $('p-learningTopic').onchange = (e) => save({ proactive: { learningTopic: e.target.checked } });
+$('s-readFolders').addEventListener('change', () => save({ readFolders: $('s-readFolders').value.split('\n').map((x) => x.trim()).filter(Boolean) }));
+function renderPerms(p) {
+  const yes = (v) => (v ? '<span class="ok">allowed</span>' : '<span class="bad">not allowed yet</span>');
+  $('perm-status').innerHTML = p.helper ? `Clicking and typing: ${yes(p.accessibility)} · Seeing the screen: ${yes(p.screen)}` : `Clicking and typing are off: ${esc(p.error || 'the helper is not built')}`;
+}
+$('perm-acc').onclick = () => api.invoke('perm:open', 'accessibility');
+$('perm-screen').onclick = () => api.invoke('perm:open', 'screen');
 $('s-login').onclick = () => api.invoke('auth:open-login');
 $('s-key-show').onclick = () => ($('s-key-row').hidden = !$('s-key-row').hidden);
 $('s-key-save').onclick = async () => {
@@ -401,4 +437,4 @@ const st = await api.invoke('status:get');
 renderMeeting(st.meeting);
 $('state-dot').dataset.state = st.state;
 $('state-label').textContent = st.state;
-addMsg('friday', 'Hi. Say **“Friday”**, press **⌘⇧Space**, or type here. I read your project, your Claude memory and Azure DevOps, and I never change anything.', 'text');
+addMsg('friday', 'Hi. Say **“Friday”**, press **⌘⇧Space**, or type here. I know your project, your Claude memory and your tools, and I can act on your Mac: I always ask before I do anything.', 'text');

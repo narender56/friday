@@ -53,6 +53,7 @@
       <div id="banner" class="banner" hidden></div>
       <div id="messages" class="scroll"></div>
       <div id="tool" class="tool" hidden></div>
+      <div id="approvals"></div>
       <form id="composer">
         <textarea id="input" rows="2" placeholder="Ask FRIDAY…  (Enter to send, Shift+Enter for a new line)"></textarea>
         <div class="row">
@@ -118,7 +119,14 @@
         <label>Model (voice)<select id="s-voiceModel"><option>claude-haiku-5-5</option><option>claude-sonnet-5-5</option><option>claude-opus-5-5</option></select></label>
         <label>Depth<select id="s-effort"><option value="low">low (fastest)</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
       </div>
-      <label class="check"><input type="checkbox" id="s-allowWeb" /> Let FRIDAY search the web (off: nothing leaves except your question to Claude)</label>
+      <h3>What FRIDAY may do</h3>
+      <label>Actions<select id="s-actionMode"><option value="ask">Act for me: ask before every action</option><option value="readonly">Read only: never act, only advise</option></select></label>
+      <p class="muted">Acting means running commands, changing files, opening apps and links, AppleScript, clicking and typing. You see exactly what she wants to do and say yes or no, every time (or “yes for this conversation”). Never allowed, even with a yes: sudo, erasing disks, your keys and passwords, your Claude Code configuration.</p>
+      <label class="check"><input type="checkbox" id="s-allowWeb" /> Search and read the web without asking</label>
+      <label>Folders she reads without asking (one per line; your project always)<textarea id="s-readFolders" rows="4"></textarea></label>
+      <div class="status" id="perm-status"></div>
+      <div class="row wrap"><button id="perm-acc">Allow clicking and typing…</button><button id="perm-screen">Allow seeing the screen…</button></div>
+      <p class="muted">macOS asks once for each, for the app FRIDAY runs in (Terminal, or Electron when she starts at login). After allowing, restart FRIDAY.</p>
 
       <h3>Voice</h3>
       <div class="grid2">

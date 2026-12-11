@@ -7,6 +7,11 @@ import { SentenceSplitter } from './tts.js';
 export const ACKS = ['Yes?', "I'm here.", 'Go ahead.', "What's up?", 'Listening.'];
 const STOP = /^(stop|cancel|never mind|nevermind|be quiet|shut up|that's enough|thanks that's all|thank you that's all|go to sleep)\.?$/i;
 const SPOKEN_CHANNELS = new Set(['voice']);
+// Answers to "May I ...?"
+const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|go for it|do it|please( do)?|allow( it)?|fine|go|sounds good|correct|absolutely|of course|alright|right)\b/i;
+const YES_ALL = /(for (this|the) (whole )?(conversation|session|task)|always|don't ask( me)? again|yes to (all|everything)|keep going)/i;
+const NO = /^(no|nope|nah|don'?t|do not|stop|cancel|wait|deny|never ?mind|not now|hold on)\b/i;
+
 // In a follow-up window, these end the conversation quietly instead of becoming a question.
 const CLOSERS = /^(thanks?( you)?( friday)?|thank you( so much| very much)?|ok(ay)?|great|cool|perfect|nice|got it|that's (all|it|great)|no|nope|nothing|all good|bye|goodbye|see you)[.!]*$/i;
 
@@ -23,6 +28,11 @@ export class Companion extends EventEmitter {
     this.followUpPending = false; // a spoken answer finished well: listen once more without the wake word
     this.inFollowUp = false;
     this.speechActive = false;
+    this.approvals = new Map(); // id -> { req, resolve }
+    this.voiceApproval = null; // the approval waiting for a spoken yes or no
+    this.lastChannel = 'text';
+    brain.approver = (req) => this.#askApproval(req);
+    brain.on('approval-closed', ({ id }) => this.#closeApproval(id));
 
     brain.on('delta', ({ text, channel }) => {
       if (this.turnTiming && !this.turnTiming.claudeMs) this.turnTiming.claudeMs = Date.now() - this.turnTiming.heard - this.turnTiming.asrMs;
@@ -80,6 +90,10 @@ export class Companion extends EventEmitter {
   // The orb window reports that its playback queue ran dry.
   audioIdle() {
     this.audioBusy = false;
+    if (this.listenAfterSpeech) {
+      this.listenAfterSpeech = false;
+      if (this.voiceApproval) return this.listen({ followUp: true, keepBusy: true });
+    }
     this.#maybeIdle();
   }
 
@@ -94,9 +108,9 @@ export class Companion extends EventEmitter {
 
   // Hotkey, orb click or the wake word with nothing after it: listen for one command.
   // followUp: right after she answered, for a shorter time.
-  listen({ followUp = false } = {}) {
+  listen({ followUp = false, keepBusy = false } = {}) {
     if (this.state === 'muted') this.setMuted(false);
-    if (!followUp && (this.state === 'speaking' || this.brain.busy)) this.stop();
+    if (!followUp && !keepBusy && (this.state === 'speaking' || this.brain.busy)) this.stop();
     this.inFollowUp = followUp;
     this.#set('listening');
     this.emit('capture', 'command');
@@ -126,6 +140,7 @@ export class Companion extends EventEmitter {
   // Stop talking and thinking, now.
   stop() {
     clearTimeout(this.listenTimer);
+    for (const id of [...this.approvals.keys()]) this.answerApproval(id, 'deny');
     this.followUpPending = false;
     this.inFollowUp = false;
     this.speaker.stop();
@@ -136,6 +151,37 @@ export class Companion extends EventEmitter {
     if (this.state !== 'muted') this.#set('standby');
   }
 
+  // --- permission before every action ---------------------------------------------------
+  #askApproval(req) {
+    return new Promise((resolve) => {
+      this.approvals.set(req.id, { req, resolve });
+      this.emit('ui', 'approval', req);
+      if (this.lastChannel === 'voice') {
+        // Ask out loud, then listen for the answer (no wake word needed).
+        this.voiceApproval = req.id;
+        const first = req.summary.charAt(0).toLowerCase() + req.summary.slice(1);
+        this.speaker.say(`I'd like to ${first}. Is that OK?`);
+        this.listenAfterSpeech = true;
+      }
+    });
+  }
+
+  // From the panel's buttons, or a spoken yes or no.
+  answerApproval(id, answer) {
+    const a = this.approvals.get(id);
+    if (!a) return;
+    this.approvals.delete(id);
+    if (this.voiceApproval === id) this.voiceApproval = null;
+    a.resolve(answer);
+  }
+
+  #closeApproval(id) {
+    this.approvals.delete(id);
+    if (this.voiceApproval === id) this.voiceApproval = null;
+    this.emit('ui', 'approval:closed', { id });
+    if (this.state === 'listening' && !this.voiceApproval) this.#set('thinking');
+  }
+
   async #command(text, channel = 'voice') {
     const t = text.trim();
     if (!t) return;
@@ -144,6 +190,7 @@ export class Companion extends EventEmitter {
       return;
     }
     this.emit('ui', 'chat:user', { text: t, channel });
+    this.lastChannel = channel;
     if (channel === 'voice') this.#set('thinking');
     await this.brain.send(t, channel);
   }
@@ -151,6 +198,7 @@ export class Companion extends EventEmitter {
   // Typed in the panel (or a pasted transcript sent to a meeting channel).
   async typed(text, channel = 'text') {
     if (this.brain.busy) await this.brain.interrupt();
+    this.lastChannel = channel;
     if (channel === 'text') return this.#command(text, 'text');
     this.emit('ui', 'meeting:assist', { kind: channel });
     return this.brain.send(text, channel);
@@ -170,6 +218,18 @@ export class Companion extends EventEmitter {
       this.#set('thinking');
       const t0 = Date.now();
       const { text } = await this.asr.transcribe(pcm, 'full');
+      if (this.voiceApproval) {
+        const id = this.voiceApproval;
+        const said = text.trim();
+        this.#note({ seconds, text: said, result: 'answer' });
+        this.emit('capture', 'standby');
+        if (NO.test(said)) return this.answerApproval(id, 'deny');
+        if (YES.test(said) || YES_ALL.test(said)) return this.answerApproval(id, YES_ALL.test(said) ? 'allow-session' : 'allow');
+        // Not a clear yes or no: ask once more, briefly.
+        this.speaker.say('Sorry, yes or no?');
+        this.listenAfterSpeech = true;
+        return;
+      }
       this.turnTiming = { heard: t0, asrMs: Date.now() - t0 };
       this.#note({ seconds, text, result: followUp ? 'follow-up' : 'command' });
       this.emit('capture', 'standby');

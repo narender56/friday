@@ -14,6 +14,7 @@ import { Meeting } from './meeting.js';
 import { Companion, ACKS } from './companion.js';
 import { Proactive } from './proactive.js';
 import { readMemory, userMcpServers } from './context.js';
+import * as mac from './mac.js';
 
 const run = promisify(execFile);
 
@@ -320,7 +321,7 @@ function setupIpc() {
     if (patch.hotkeys) registerShortcuts();
     if ('openAtLogin' in patch) setOpenAtLogin(Boolean(patch.openAtLogin));
     if (patch.voice !== undefined || patch.rate) await configureVoice(s);
-    if (['model', 'effort', 'projectDir', 'allowWeb', 'excludeMcpServers'].some((k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(before[k]))) {
+    if (['model', 'effort', 'projectDir', 'allowWeb', 'excludeMcpServers', 'actionMode', 'readFolders'].some((k) => k in patch && JSON.stringify(patch[k]) !== JSON.stringify(before[k]))) {
       if ('projectDir' in patch) settings.update({ sessionId: null });
       await brain.restart();
     }
@@ -349,6 +350,12 @@ function setupIpc() {
   });
   ipcMain.handle('auth:open-login', () => openLoginTerminal());
   ipcMain.handle('setup:status', () => setupStatus());
+  ipcMain.on('approval:answer', (_e, { id, answer }) => companion.answerApproval(id, ['allow', 'allow-session', 'deny'].includes(answer) ? answer : 'deny'));
+  ipcMain.handle('perm:status', () => mac.access());
+  ipcMain.handle('perm:open', async (_e, which) => {
+    if (which === 'accessibility') await mac.askAccessibility();
+    if (mac.PANES[which]) await shell.openExternal(mac.PANES[which]);
+  });
   ipcMain.handle('setup:choose-project', async () => {
     const r = await dialog.showOpenDialog(panel, { title: 'Your project', message: 'The folder FRIDAY reads: its CLAUDE.md, git history and Claude Code memory.', properties: ['openDirectory'], defaultPath: settings.get('projectDir') });
     if (r.canceled || !r.filePaths[0]) return setupStatus();
@@ -453,7 +460,10 @@ app.whenReady().then(async () => {
   companion.on('state', (s) => (toWindows('state', s), buildTray()));
   companion.on('capture', (mode) => orb?.webContents.send('capture', mode));
   companion.on('mic', (on) => toWindows('mic', on));
-  companion.on('ui', (kind, payload) => toWindows('ui', kind, payload));
+  companion.on('ui', (kind, payload) => {
+    toWindows('ui', kind, payload);
+    if (kind === 'approval' && (['shell', 'files', 'script'].includes(payload.category) || payload.category.startsWith('tool:') || companion.lastChannel !== 'voice')) showPanel('chat');
+  });
   companion.on('timing', (line) => log(line));
   brain.on('status', (s) => toWindows('status', s));
   meeting.on('line', (l) => toWindows('meeting:line', l));
@@ -486,6 +496,8 @@ app.whenReady().then(async () => {
   if (SNAPSHOT) return snapshot(SNAPSHOT);
   // Someone who already uses FRIDAY (she has a conversation) never sees the Welcome page.
   if (!settings.get('setupDone') && settings.get('sessionId')) settings.update({ setupDone: true });
+  // FRIDAY as an agent (asks before acting): the web becomes free to read, once, for existing settings.
+  if (!settings.get('agentUpgrade')) settings.update({ allowWeb: true, agentUpgrade: true });
   if (!settings.get('setupDone')) showPanel('setup');
   // Start the Claude session in the background so the first question is quick.
   brain.start().catch((e) => log(`brain start: ${e.message}`));
@@ -505,6 +517,8 @@ async function snapshot(dir) {
     await wait(900);
     fs.writeFileSync(path.join(dir, `avatar-${st}.png`), (await orb.webContents.capturePage()).toPNG());
   }
+  // a permission card, as it looks when she asks
+  companion.emit('ui', 'approval', { id: 'snap', category: 'shell', summary: 'Run a command: Rename the screenshots on the Desktop by date', detail: 'cd ~/Desktop && for f in Screenshot*.png; do mv "$f" "$(stat -f %Sm -t %Y-%m-%d_%H%M%S "$f").png"; done' });
   for (const tab of ['setup', 'chat', 'meeting', 'settings']) {
     showPanel(tab);
     await wait(1200);
