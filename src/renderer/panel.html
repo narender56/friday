@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:" />
+    <title>FRIDAY</title>
+    <link rel="stylesheet" href="panel.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><span class="dot" id="state-dot"></span>FRIDAY <small id="state-label">standby</small></div>
+      <nav>
+        <button data-tab="chat" class="on">Chat</button>
+        <button data-tab="meeting">Meeting</button>
+        <button data-tab="journal">Journal</button>
+        <button data-tab="settings">Settings</button>
+      </nav>
+    </header>
+
+    <!-- CHAT -->
+    <section id="tab-chat" class="tab on">
+      <div id="banner" class="banner" hidden></div>
+      <div id="messages" class="scroll"></div>
+      <div id="tool" class="tool" hidden></div>
+      <form id="composer">
+        <textarea id="input" rows="2" placeholder="Ask FRIDAY…  (Enter to send, Shift+Enter for a new line)"></textarea>
+        <div class="row">
+          <button type="button" id="talk" title="Talk (⌘⇧Space)">🎙 Talk</button>
+          <button type="button" id="stop" title="Stop (Esc / ⌘⇧.)">■ Stop</button>
+          <button type="button" id="reset" class="ghost" title="Start a new conversation">New conversation</button>
+          <span class="grow"></span>
+          <button type="submit" class="primary">Send</button>
+        </div>
+      </form>
+    </section>
+
+    <!-- MEETING -->
+    <section id="tab-meeting" class="tab">
+      <div id="meeting-off">
+        <h3>Meeting copilot</h3>
+        <p class="muted">FRIDAY transcribes on this Mac (nothing is sent until you ask for help, and then only the text). Suggestions are shown only to you.</p>
+        <label>Meeting<input id="m-title" placeholder="e.g. Daily, Refinement with the PO" /></label>
+        <label class="check"><input type="checkbox" id="m-system" /> Also transcribe the meeting audio (what others say). macOS asks once for Screen &amp; System Audio Recording.</label>
+        <label class="check consent"><input type="checkbox" id="m-consent" /> The participants know FRIDAY is transcribing, and recording or transcription is allowed in this meeting.</label>
+        <div class="row"><button id="m-start" class="primary" disabled>Start meeting mode</button><button id="m-standup">Prepare my standup</button></div>
+        <details>
+          <summary>No audio? Paste a transcript</summary>
+          <textarea id="m-paste" rows="5" placeholder="Paste the transcript or notes here"></textarea>
+          <div class="row"><button id="m-paste-help">Help me answer</button><button id="m-paste-sum">Summarize</button></div>
+        </details>
+      </div>
+      <div id="meeting-on" hidden>
+        <div class="row between"><strong id="m-live-title"></strong><span class="rec">● transcribing</span></div>
+        <div id="transcript" class="scroll small"></div>
+        <div class="row wrap">
+          <button id="m-help" class="primary" title="⌘⇧H">Help me answer</button>
+          <button id="m-sum">Summarize</button>
+          <button id="m-standup2">Standup</button>
+          <button id="m-save" class="ghost">Save transcript</button>
+          <button id="m-stop" class="danger">Stop</button>
+        </div>
+        <label class="check"><input type="checkbox" id="m-voice" /> Approved voice: show a “Speak” button on suggestions (to <span id="m-device">the speakers</span>)</label>
+      </div>
+      <div id="assist" class="scroll"></div>
+    </section>
+
+    <!-- JOURNAL -->
+    <section id="tab-journal" class="tab">
+      <div class="row between">
+        <h3>Development journal</h3>
+        <button id="j-review" class="primary">Review my progress</button>
+      </div>
+      <p class="muted">FRIDAY's notes on your strengths, gaps, topics to study and wins. Stored only in FRIDAY's folder.</p>
+      <div class="row wrap"><button id="j-topic">Today's learning topic</button><button id="j-feedback">Feedback on my last meeting answer</button></div>
+      <div id="journal" class="scroll"></div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tab scroll">
+      <h3>Claude</h3>
+      <div id="claude-status" class="status"></div>
+      <div class="row wrap"><button id="s-login" class="primary">Sign in with Claude</button><button id="s-key-show" class="ghost">Use an API key instead</button></div>
+      <div id="s-key-row" class="row" hidden><input id="s-key" type="password" placeholder="sk-ant-…" autocomplete="off" /><button id="s-key-save">Save</button><button id="s-key-clear" class="ghost">Remove</button></div>
+      <label>Project<input id="s-projectDir" /></label>
+      <div class="grid2">
+        <label>Model (typed, meetings)<select id="s-model"><option>claude-opus-5-5</option><option>claude-sonnet-5-5</option><option>claude-haiku-5-5</option><option>claude-fable-5-2</option></select></label>
+        <label>Model (voice)<select id="s-voiceModel"><option>claude-haiku-5-5</option><option>claude-sonnet-5-5</option><option>claude-opus-5-5</option></select></label>
+        <label>Depth<select id="s-effort"><option value="low">low (fastest)</option><option value="medium">medium</option><option value="high">high</option><option value="xhigh">xhigh</option></select></label>
+      </div>
+      <label class="check"><input type="checkbox" id="s-allowWeb" /> Let FRIDAY search the web (off: nothing leaves except your question to Claude)</label>
+
+      <h3>Voice</h3>
+      <div class="grid2">
+        <label>Wake word<input id="s-wakeWord" /></label>
+        <label>Microphone<select id="s-micDeviceId"></select></label>
+        <label>Voice<select id="s-voice"></select></label>
+        <label>Speed <span id="s-rate-v"></span><input type="range" id="s-rate" min="140" max="260" step="5" /></label>
+      </div>
+      <label class="check"><input type="checkbox" id="s-wakeWordEnabled" /> Listen for the wake word</label>
+      <label class="check"><input type="checkbox" id="s-micMuted" /> Microphone muted</label>
+      <label class="check"><input type="checkbox" id="s-speakReplies" /> Speak replies to voice requests</label>
+      <label class="check"><input type="checkbox" id="s-followUp" /> After she answers, keep listening for a follow-up (no “Friday” needed)</label>
+      <label class="check"><input type="checkbox" id="s-showCaptions" /> Show captions under the orb</label>
+      <div class="row"><button id="s-test-voice">Test voice</button></div>
+      <details id="voice-check">
+        <summary>Voice check: what she heard</summary>
+        <p class="muted">The last things FRIDAY heard and what she did with them. Kept in memory only, never saved. If she missed “Friday”, this shows what she heard instead.</p>
+        <div id="voice-log" class="small"></div>
+      </details>
+      <p class="muted">Natural voices are a neural model running on this Mac (no audio leaves it). macOS voices stand in while it loads.</p>
+
+      <h3>Meeting voice</h3>
+      <label>Speak into meetings through<select id="s-meetingOutputDeviceId"></select></label>
+      <p class="muted">Pick a virtual audio device (for example BlackHole 2ch) and choose it as the microphone in Teams or Zoom. FRIDAY speaks there only when you press Speak on a suggestion.</p>
+
+      <h3>Desktop</h3>
+      <label>Look<select id="s-avatar"><option value="pet">Pet (a little fox)</option><option value="orb">Orb</option></select></label>
+      <label class="check"><input type="checkbox" id="s-openAtLogin" /> Start FRIDAY when I log in</label>
+      <div class="grid2">
+        <label>Talk<input id="hk-activate" /></label>
+        <label>Panel<input id="hk-panel" /></label>
+        <label>Stop<input id="hk-stop" /></label>
+        <label>Help me answer<input id="hk-helpAnswer" /></label>
+      </div>
+
+      <h3>Proactive (off by default)</h3>
+      <label class="check"><input type="checkbox" id="p-morningBrief" /> Morning brief notification at <input id="p-morningBriefTime" type="time" class="inline" /></label>
+      <label class="check"><input type="checkbox" id="p-learningTopic" /> A daily learning topic notification (after lunch)</label>
+      <p class="muted">FRIDAY never speaks unprompted: a proactive item is one quiet notification you can ignore.</p>
+
+      <div class="row wrap"><button id="s-open-data" class="ghost">Open FRIDAY's folder</button><button id="s-open-logs" class="ghost">Open logs</button></div>
+    </section>
+
+    <script type="module" src="panel.js"></script>
+  </body>
+</html>

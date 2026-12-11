@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' blob:; worker-src blob:; media-src blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' blob:" />
+    <title>FRIDAY</title>
+    <link rel="stylesheet" href="orb.css" />
+  </head>
+  <body>
+    <div id="stage" data-state="standby">
+      <canvas id="orb" width="320" height="320" aria-label="FRIDAY"></canvas>
+      <div id="badge" hidden>REC</div>
+      <div id="caption" aria-live="polite"></div>
+    </div>
+    <script type="module" src="orb.js"></script>
+  </body>
+</html>

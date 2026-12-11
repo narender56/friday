@@ -1,0 +1,66 @@
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: transparent;
+  overflow: hidden;
+  user-select: none;
+  font: 12px/1.35 -apple-system, BlinkMacSystemFont, 'SF Pro Text', sans-serif;
+}
+#stage {
+  position: relative;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+#orb {
+  width: 160px;
+  height: 160px;
+  cursor: pointer;
+  margin-top: 2px;
+}
+#badge {
+  position: absolute;
+  top: 26px;
+  right: 58px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fff;
+  background: rgba(255, 64, 88, 0.85);
+  box-shadow: 0 0 10px rgba(255, 64, 88, 0.7);
+}
+#caption {
+  max-width: 226px;
+  margin-top: -6px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  color: rgba(235, 248, 255, 0.95);
+  background: rgba(10, 16, 28, 0.72);
+  border: 1px solid rgba(120, 210, 255, 0.25);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(12px);
+  text-align: center;
+  opacity: 0;
+  transform: translateY(-4px);
+  transition: opacity 0.25s, transform 0.25s;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+#caption.show {
+  opacity: 1;
+  transform: none;
+}
+#caption .who {
+  color: rgba(120, 210, 255, 0.9);
+  font-weight: 600;
+  margin-right: 4px;
+}
+[hidden] {
+  display: none !important;
+}

@@ -1,0 +1,201 @@
+// Fast checks of the logic that must be exactly right. Plain Node, no Electron.
+import assert from 'node:assert/strict';
+import os from 'node:os';
+import path from 'node:path';
+import fs from 'node:fs';
+import { decide, isReadOnlyBash, isReadOnlyAdoTool } from '../src/main/policy.js';
+import { detectWake } from '../src/main/asr.js';
+import { SentenceSplitter, speakable } from '../src/main/tts.js';
+import { projectSlug, parseSince, readMemory, recentActivity, userMcpServers } from '../src/main/context.js';
+import { Mentor } from '../src/main/mentor.js';
+import { Meeting } from '../src/main/meeting.js';
+import { Companion } from '../src/main/companion.js';
+import { EventEmitter } from 'node:events';
+
+let n = 0;
+const t = (name, fn) => {
+  try {
+    fn();
+    n++;
+  } catch (e) {
+    console.error(`FAIL ${name}\n  ${e.message}`);
+    process.exitCode = 1;
+  }
+};
+
+// --- read-only policy ---
+t('reads allowed', () => {
+  for (const tool of ['Read', 'Grep', 'Glob', 'mcp__friday__recent_activity']) assert.equal(decide(tool, {}).behavior, 'allow', tool);
+});
+t('writes refused', () => {
+  for (const tool of ['Write', 'Edit', 'NotebookEdit', 'Agent', 'Skill']) assert.equal(decide(tool, {}).behavior, 'deny', tool);
+});
+t('web only when enabled', () => {
+  assert.equal(decide('WebSearch', {}).behavior, 'deny');
+  assert.equal(decide('WebSearch', {}, { allowWeb: true }).behavior, 'allow');
+});
+t('read-only bash', () => {
+  for (const c of ['git rev-parse --abbrev-ref HEAD && git log -1 --format=%s', 'git status -sb | head -1', 'git -C /Users/x/repo status -sb', 'git log --oneline | grep 12345 | wc -l', 'git log --oneline -20', 'git show HEAD', 'git diff main...HEAD', 'git status', 'git branch -a', 'git branch --show-current', 'node .claude/tools/status.mjs', 'az boards work-item show --id 12345', 'az repos pr list --status active', 'ls apps'])
+    assert.ok(isReadOnlyBash(c), c);
+});
+t('mutating bash refused', () => {
+  for (const c of [
+    'git commit -m x', 'git push', 'git checkout main', 'git branch new-branch', 'git branch -D x', 'git -c core.pager=sh log',
+    'git log > out.txt', 'git log; rm -rf /', 'git log && git push', 'git diff --output=/tmp/x', 'rm -rf x', 'npm run verify',
+    'az boards work-item update --id 1 --state Active', 'az pipelines run --id 3', 'az repos pr create', 'cat $(whoami)',
+    'node .claude/tools/other.mjs', 'git log `id`', 'echo hi | sh', 'git status | xargs rm', 'git log && rm -rf x', 'git log; git push',
+    'git -C /tmp commit -m x', 'git log & git push', 'echo $HOME', 'git status -sb | tee out.txt', 'git log "unclosed',
+  ])
+    assert.equal(isReadOnlyBash(c), false, c);
+});
+t('azure devops tools', () => {
+  for (const name of ['wit_work_item', 'wit_query', 'wit_backlog', 'search_workitem', 'repo_pull_request', 'repo_pull_request_thread', 'pipelines_build', 'pipelines_build_log', 'core_list_projects', 'repo_search_commits'])
+    assert.ok(isReadOnlyAdoTool(name), name);
+  for (const name of ['wit_work_item_write', 'wit_work_item_comment_write', 'wit_work_item_link_write', 'repo_pull_request_write', 'repo_create_branch', 'pipelines_run', 'pipelines_write', 'wiki_upsert_page', 'repo_file_write', 'wit_create_work_item', 'wit_update_work_item', 'repo_vote_pull_request', 'pipelines_run_pipeline', 'wit_work_item_attachment_upload'])
+    assert.equal(isReadOnlyAdoTool(name), false, name);
+  assert.equal(decide('mcp__azure-devops__wit_work_item_write', {}).behavior, 'deny');
+  assert.equal(decide('mcp__azure-devops__wit_work_item', {}).behavior, 'allow');
+});
+
+// --- wake word ---
+t('wake word', () => {
+  assert.deepEqual(detectWake('Friday!', 'friday'), { woke: true, remainder: '' });
+  assert.deepEqual(detectWake('Hey Friday, explain this ticket.', 'friday'), { woke: true, remainder: 'explain this ticket' });
+  assert.equal(detectWake('Fri day what did we do yesterday', 'friday').remainder, 'what did we do yesterday');
+  assert.equal(detectWake('Fryday', 'friday').woke, true);
+  assert.equal(detectWake("Friday's", 'friday').woke, true);
+  assert.equal(detectWake('We deployed it on Friday afternoon', 'friday').woke, false);
+  assert.equal(detectWake('On Friday we shipped it', 'friday').woke, false);
+  assert.equal(detectWake('By Friday, please', 'friday').woke, false);
+  assert.equal(detectWake('Okay so Friday, what is next?', 'friday').remainder, 'what is next');
+  assert.equal(detectWake('freedom', 'friday').woke, false);
+  assert.equal(detectWake('Freddy is joining later.', 'friday').woke, false);
+  assert.equal(detectWake('Fraday, are you there?', 'friday').woke, true);
+  assert.equal(detectWake('Thank you.', 'friday').woke, false);
+  assert.equal(detectWake('Jarvis, status', 'jarvis').remainder, 'status');
+});
+
+// --- speech text ---
+t('sentence splitter', () => {
+  const s = new SentenceSplitter();
+  assert.deepEqual(s.push('Work item 12345 is in review. It'), ['Work item 12345 is in review.']);
+  assert.deepEqual(s.push(' waits on QA. Next'), ['It waits on QA.']);
+  assert.deepEqual(s.flush(), ['Next']);
+});
+t('speakable', () => {
+  assert.equal(speakable('**AB#12345** is `blocked`: see https://dev.azure.com/x'), 'work item 12345 is blocked: see the link on screen');
+  assert.equal(speakable('- one\n- two'), 'one two');
+});
+
+// --- context ---
+t('project slug', () => assert.equal(projectSlug('/Users/a.b/projects/my-app'), '-Users-a-b-projects-my-app'));
+t('parse since', () => {
+  const d = parseSince('yesterday');
+  assert.ok(Date.now() - d.getTime() >= 864e5 * 0.9 && Date.now() - d.getTime() < 864e5 * 4);
+  assert.equal(parseSince('2026-12-01').toISOString().slice(0, 10), '2026-12-01');
+});
+
+// --- stores ---
+t('mentor journal', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'friday-test-'));
+  const m = new Mentor(dir);
+  const note = m.add({ kind: 'gap', text: 'React Suspense boundaries', evidence: 'question in standup' });
+  assert.equal(m.list().length, 1);
+  assert.match(m.asText(), /\[gap\] React Suspense/);
+  assert.throws(() => m.add({ kind: 'nonsense', text: 'x' }));
+  m.remove(note.at);
+  assert.equal(m.list().length, 0);
+  fs.rmSync(dir, { recursive: true });
+});
+t('meeting needs consent', () => {
+  const m = new Meeting(os.tmpdir());
+  assert.throws(() => m.start({ title: 'x', consent: false }));
+  m.start({ title: 'Daily', consent: true });
+  m.add('Others', 'Can you explain why we changed the filter?');
+  assert.match(m.transcript(), /Others: Can you explain/);
+});
+
+// --- the companion's listening flow, with a fake brain, speaker and speech model ---
+function rig(heard) {
+  const settings = { data: { wakeWord: 'friday', wakeWordEnabled: true, speakReplies: true, followUp: true, followUpSeconds: 6 }, get(k) { return this.data[k]; }, update(p) { Object.assign(this.data, p); } };
+  const brain = Object.assign(new EventEmitter(), { busy: false, sent: [], async send(text, channel) { this.sent.push(text); this.busy = true; }, async interrupt() { this.busy = false; } });
+  const speaker = Object.assign(new EventEmitter(), { said: [], say(t) { this.said.push(t); }, stop() {} });
+  const asr = { async transcribe() { return { text: heard.shift() ?? '' }; } };
+  const c = new Companion({ settings, brain, asr, speaker, meeting: new Meeting(os.tmpdir()) });
+  const answer = () => { brain.busy = false; brain.emit('done', { ok: true, channel: 'voice', text: 'answer' }); c.audioIdle(); };
+  return { c, brain, speaker, answer };
+}
+const seg = (purpose = 'standby', seconds = 1) => ({ pcm: new Float32Array(16), source: 'mic', purpose, seconds });
+const live = [];
+live.push((async () => {
+  const { c, brain, speaker, answer } = rig(['Friday.', 'What did I do yesterday?', 'And what about today?', 'Thanks.']);
+  await c.segment(seg());
+  assert.equal(c.state, 'listening', 'wakes and listens');
+  assert.ok(speaker.said.length === 1, 'acknowledges');
+  await c.segment(seg('command', 2));
+  assert.deepEqual(brain.sent, ['What did I do yesterday?']);
+  answer();
+  assert.equal(c.state, 'listening', 'follow-up window opens after the answer');
+  await c.segment(seg('command', 2));
+  assert.deepEqual(brain.sent, ['What did I do yesterday?', 'And what about today?'], 'follow-up needs no wake word');
+  answer();
+  await c.segment(seg('command', 1));
+  assert.equal(c.state, 'standby', '"Thanks" closes the conversation');
+  assert.equal(brain.sent.length, 2, '"Thanks" is not sent to Claude');
+  c.stop();
+  n++;
+})());
+live.push((async () => {
+  const { c, brain } = rig(['Hey Friday, explain work item 12345.']);
+  await c.segment(seg('standby', 2.5));
+  assert.deepEqual(brain.sent, ['explain work item 12345'], 'wake word with the request in one breath');
+  c.stop();
+  n++;
+})());
+live.push((async () => {
+  const { c } = rig([]);
+  c.listen();
+  c.speech(true);
+  c.listenTimeout();
+  assert.equal(c.state, 'listening', 'never stops listening while you talk');
+  c.speech(false);
+  c.stop();
+  n++;
+})());
+live.push((async () => {
+  const { c } = rig(['we shipped the search page', 'Friday']);
+  c.segment(seg('standby', 5)); // a long clip still being checked...
+  await c.segment(seg('standby', 1)); // ...while "Friday" arrives: queued, not dropped
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(c.state, 'listening', 'a clip that arrives during a check is checked after it');
+  c.stop();
+  n++;
+})());
+live.push((async () => {
+  const { c } = rig(['Fried eh', 'Friday.']);
+  await c.segment(seg('standby', 1));
+  assert.equal(c.state, 'listening', 'the larger model catches a short call the tiny one misheard');
+  c.stop();
+  const r2 = rig(['we shipped the search page today', 'Friday.']);
+  await r2.c.segment(seg('standby', 6));
+  assert.equal(r2.c.state, 'standby', 'long clips get no second opinion');
+  r2.c.stop();
+  n++;
+})());
+try {
+  await Promise.all(live);
+} catch (e) {
+  console.error(`FAIL companion flow\n  ${e.message}`);
+  process.exitCode = 1;
+}
+
+console.log(`${n} checks passed${process.exitCode ? ', some FAILED' : ''}`);
+
+// --- live read of the real environment (read-only), when --live is given ---
+if (process.argv.includes('--live')) {
+  const dir = process.env.FRIDAY_PROJECT || process.cwd(); // FRIDAY_PROJECT=~/projects/x npm test -- --live
+  const mem = readMemory(dir);
+  console.log(`\nmemory files: ${mem.files.join(', ')} (${mem.text.length} chars)`);
+  console.log(`user MCP servers: ${Object.keys(userMcpServers()).join(', ')}`);
+  console.log(`\n${await recentActivity(dir, 'yesterday')}`);
+}
