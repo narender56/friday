@@ -25,6 +25,7 @@ export class Brain extends EventEmitter {
     this.turns = []; // channels of sent, unanswered messages, oldest first
     this.busy = false;
     this.status = { ready: false, auth: 'unknown', mcp: [] };
+    this.mcpTools = new Map(); // mcp__server__tool -> the annotations its server declares
   }
 
   #log(line) {
@@ -49,7 +50,7 @@ export class Brain extends EventEmitter {
     const key = this.settings.getSecret('anthropicApiKey');
     if (key) env.ANTHROPIC_API_KEY = key;
     const tools = s.allowWeb ? [...BUILTIN_TOOLS, 'WebSearch', 'WebFetch'] : BUILTIN_TOOLS;
-    const policyOpts = () => ({ allowWeb: this.settings.get('allowWeb') });
+    const policyOpts = () => ({ allowWeb: this.settings.get('allowWeb'), mcpTools: this.mcpTools });
     return {
       cwd: s.projectDir,
       model: s.model,
@@ -91,6 +92,7 @@ export class Brain extends EventEmitter {
         if (m.session_id && m.session_id !== this.settings.get('sessionId')) this.settings.update({ sessionId: m.session_id });
         this.emit('status', this.status);
         this.#log(`init session=${m.session_id} mcp=${JSON.stringify(m.mcp_servers)}`);
+        this.#learnTools(q);
       } else if (m.type === 'stream_event' && !m.parent_tool_use_id) {
         const ev = m.event;
         if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
@@ -130,6 +132,19 @@ export class Brain extends EventEmitter {
     this.q = null;
     this.status.ready = false;
     this.emit('status', this.status);
+  }
+
+  // What each MCP server says about its own tools (read-only or not), for the guard.
+  async #learnTools(q) {
+    if (this.mcpTools.size) return;
+    try {
+      for (const server of await q.mcpServerStatus()) {
+        for (const t of server.tools || []) if (t.annotations) this.mcpTools.set(`mcp__${server.name}__${t.name}`, t.annotations);
+      }
+      this.#log(`tool annotations known for ${this.mcpTools.size} MCP tools`);
+    } catch (e) {
+      this.#log(`mcpServerStatus failed: ${e.message}`);
+    }
   }
 
   #handleError(err) {

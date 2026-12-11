@@ -28,5 +28,10 @@
     "kokoro-js": {
       "@huggingface/transformers": "$@huggingface/transformers"
     }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/narender56/friday.git"
   }
 }

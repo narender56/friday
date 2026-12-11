@@ -4,7 +4,7 @@ const { contextBridge, ipcRenderer } = require('electron');
 const INVOKE = new Set([
   'settings:get', 'settings:update', 'voices:list', 'status:get', 'auth:set-key', 'auth:clear-key', 'auth:open-login',
   'chat:send', 'chat:reset', 'meeting:start', 'meeting:stop', 'meeting:save', 'meeting:transcript',
-  'journal:list', 'journal:remove', 'app:open-path', 'voice:log',
+  'journal:list', 'journal:remove', 'app:open-path', 'voice:log', 'setup:status', 'setup:choose-project', 'setup:done',
 ]);
 const SEND = new Set([
   'audio:segment', 'audio:speech', 'audio:idle', 'audio:level', 'audio:error', 'orb:move', 'orb:hit', 'orb:click', 'orb:dblclick', 'orb:menu',

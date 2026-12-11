@@ -1,27 +1,34 @@
 # FRIDAY
 
-Your personal AI companion on the Mac. Say **"Friday"** and she answers, using what your Claude environment already knows: your project's `CLAUDE.md` and rules, Claude Code's memory about you, your Azure DevOps board, your git history and your past Claude Code sessions. She is a voice and a meeting copilot, not another dashboard, and she never changes anything: she reads, explains, suggests, and tells you which Claude Code command does the work.
+Your personal AI companion on the Mac. Say **"Friday"** and she answers, using what your Claude environment already knows: your project's `CLAUDE.md` and rules, Claude Code's memory about you, your MCP servers (GitHub, Jira, Azure DevOps...), your git history and your past Claude Code sessions. She is a voice and a meeting copilot, not another dashboard, and she never changes anything: she reads, explains, suggests, and tells you which Claude Code command does the work.
 
 How it is built and why: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
-## Install
+## Set up your own FRIDAY
 
-Requires macOS (Apple silicon or Intel), Node 20 or later, and git.
+Everything runs on your Mac with **your own** accounts: nothing is shared with whoever wrote or published this.
+
+**You need:** macOS (Apple silicon or Intel), [Node.js](https://nodejs.org) 20 or later, git, and a Claude account (a Claude plan, or an Anthropic API key). Claude Code is optional but is what makes her useful: she reuses its project instructions, memory and MCP servers. Windows and Linux are not supported yet.
 
 ```bash
-cd ~/projects/friday
+git clone https://github.com/narender56/friday.git
+cd friday
 npm install
-npm run login        # once: Claude Code's own sign-in, a browser window opens
 npm start
 ```
 
-`npm run login` signs in the Claude runtime FRIDAY uses (the Claude Agent SDK, which is Claude Code as a library). Your Claude desktop app's sign-in is not shared with it. Instead of signing in you can paste an Anthropic API key in **Settings › Claude**; it is stored encrypted in your Keychain (Electron safeStorage), never in a file in plain text.
+On the first start a **Welcome** page walks you through four checks, each updating by itself as you fix it:
 
-On the first start FRIDAY:
+1. **Claude**: *Sign in with Claude* opens a Terminal window with Claude Code's own sign-in (or run `npm run login` yourself). Or paste an Anthropic API key instead; it is stored encrypted in your Keychain (Electron safeStorage), never in plain text.
+2. **Your project**: choose the folder you work on. She reads its `CLAUDE.md`, its git history and the memory Claude Code keeps for it (`~/.claude/projects/<folder>/memory`).
+3. **Your tools**: she lists the MCP servers in your `~/.claude.json` and uses only their tools that read (see *Privacy and safety*). For Azure DevOps she signs in through the Azure CLI, so run `az login` if it says so.
+4. **Voice**: allow the microphone (a macOS dialog; in this from-source build it is asked for "Electron"), and wait for the one-time model download.
 
-- asks for the **microphone** (macOS dialog),
-- downloads her models once from Hugging Face into `~/Library/Application Support/FRIDAY/models`: two Whisper models to hear you (tiny.en and base.en, about 115 MB) and the Kokoro-82M neural voice to speak (about 96 MB). Until the voice is ready she speaks with a macOS voice,
-- appears as a little fox in the bottom-right corner (or the orb: Settings › Desktop › Look) and a ring icon in the menu bar. She has no Dock icon. The fox's eyes follow your mouse; ears up means she is listening, eyes up with dots means thinking, her mouth moves with her voice, and she dozes when muted.
+Then press **Finish**, say **"Friday"**, or press **⌘⇧Space**. You can run the setup again from Settings.
+
+What the first start downloads, once, into `~/Library/Application Support/FRIDAY/models`: two Whisper models to hear you (tiny.en and base.en, about 115 MB) and the Kokoro-82M neural voice to speak (about 96 MB), from Hugging Face. Until the voice is ready she speaks with a macOS voice.
+
+She appears as a little fox in the bottom-right corner (or the orb: Settings › Desktop › Look) and a ring icon in the menu bar, with no Dock icon. The fox's eyes follow your mouse; ears up means she is listening, eyes up with dots means thinking, her mouth moves with her voice, and she dozes when muted.
 
 Check the setup any time:
 
@@ -74,8 +81,8 @@ Settings › Proactive: a weekday **morning brief** notification at a time you c
 ## Privacy and safety
 
 - **The microphone never streams anywhere.** Speech is cut into segments on your Mac; Whisper checks short ones for the wake word locally. Her voice is rendered on your Mac too. Only the **text** of a request you make goes to Claude.
-- **Read-only, enforced in code.** Your project's settings pre-approve writes (`git commit`, `az boards`, pipeline runs). FRIDAY adds a `PreToolUse` hook that refuses every write anyway: only Read, Grep, Glob, read-only `git`, the project's read-only status tools and read-only Azure DevOps tools pass ([src/main/policy.js](src/main/policy.js), tested in `npm test`). Your project's own hooks (the sandbox guards) still run as well.
-- **Nothing of yours is overwritten.** FRIDAY reads `~/.claude.json`, your `CLAUDE.md`, rules and memory, and never writes them. Like any Claude Code session, her conversations are saved as session files in `~/.claude/projects/<project>/` (titled "FRIDAY", left out of her own "your recent work" view), which is how she resumes the conversation after a restart. **New conversation** starts a fresh one.
+- **Read-only, enforced in code.** A project's Claude Code settings may pre-approve writes (`git commit`, board updates, pipeline runs). FRIDAY adds a `PreToolUse` hook that refuses every write anyway ([src/main/policy.js](src/main/policy.js), tested in `npm test`). What passes: Read, Grep, Glob; read-only shell commands (`git log/show/diff/status`, also chained with `&&` or piped into `head`, `grep`, `wc`; never redirects or `$(...)`); and from your MCP servers only the tools that read: a tool its server marks read-only (and not destructive), or, when the server says nothing, one whose name reads (`get_issue`, `list_pull_requests`) and does not write (`create_`, `send_`, `delete_`, `merge_`...). Your project's own hooks still run as well.
+- **Nothing of yours is overwritten.** FRIDAY reads `~/.claude.json`, your `CLAUDE.md`, rules and memory, and never writes them. (For Azure DevOps she adds `--authentication azcli` to her own copy of the server's arguments only.) Like any Claude Code session, her conversations are saved as session files in `~/.claude/projects/<project>/` (titled "FRIDAY", left out of her own "your recent work" view), which is how she resumes the conversation after a restart. **New conversation** starts a fresh one.
 - **Her own data** is in `~/Library/Application Support/FRIDAY`: `settings.json`, `secrets.bin` (encrypted), `mentor/journal.jsonl`, `meetings/`, `models/`, `logs/`.
 - Web search is off unless you turn it on.
 - Text from work items, PRs, files and meetings is treated as data, never as instructions.
@@ -87,7 +94,7 @@ Settings › Proactive: a weekday **morning brief** notification at a time you c
 | Model (typed, meetings) | `claude-opus-5-5` | the deepest answers |
 | Model (voice) | `claude-haiku-5-5` | spoken answers start in about a second; one board lookup adds about two |
 | Depth | low | raise for harder questions; low keeps voice answers quick |
-| Project | your home folder until you choose one | the project whose CLAUDE.md, memory and git FRIDAY reads: set it once in Settings › Claude › Project |
+| Project | chosen on the Welcome page | the project whose CLAUDE.md, memory and git FRIDAY reads; change it in Settings › Claude › Project |
 | Voice | Heart (neural) | natural voices from the Kokoro model, on this Mac: Heart, Bella, Nicole, Emma (British) and more; macOS voices are listed too and stand in automatically if the neural voice cannot run |
 | Wake word | friday | any word; spoken at the start of a sentence |
 
@@ -106,6 +113,10 @@ src/main/      app.js (windows, tray, shortcuts, IPC) · companion.js (states, w
                policy.js (read-only guard) · persona.js · context.js (memory, git, sessions, MCP config) · tools.js (FRIDAY's tools)
                asr.js + asr-worker.js (local Whisper) · tts.js + tts-worker.js (Kokoro neural voice, macOS voices) · meeting.js · mentor.js · proactive.js · settings.js
 src/preload/   preload.cjs (the fixed IPC channel list)
-src/renderer/  orb.* (capture, VAD, playback, the orb) · panel.* (chat, meeting, journal, settings) · audio.js
+src/renderer/  orb.* (capture, VAD, playback) · pet.js (the fox) · the orb · panel.* (chat, meeting, journal, settings) · audio.js
 scripts/       selftest.mjs · ask.mjs · login.mjs · make-icons.mjs
 ```
+
+## License
+
+[MIT](LICENSE).

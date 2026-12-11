@@ -1,8 +1,9 @@
 // FRIDAY: the Electron entry point. Windows, tray, global shortcuts, permissions, IPC.
-import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, session, safeStorage, systemPreferences, desktopCapturer, Notification, shell } from 'electron';
+import { app, BrowserWindow, Tray, Menu, globalShortcut, ipcMain, nativeImage, screen, session, safeStorage, systemPreferences, desktopCapturer, Notification, shell, dialog } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Settings } from './settings.js';
 import { Brain } from './brain.js';
@@ -12,6 +13,9 @@ import { Mentor } from './mentor.js';
 import { Meeting } from './meeting.js';
 import { Companion, ACKS } from './companion.js';
 import { Proactive } from './proactive.js';
+import { readMemory, userMcpServers } from './context.js';
+
+const run = promisify(execFile);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(here, '..', '..');
@@ -266,6 +270,47 @@ function openLoginTerminal() {
   shell.openPath(script);
 }
 
+// --- first-run setup ------------------------------------------------------------------------------
+// Everything the Welcome page shows, checked live (it is asked again every few seconds while open).
+async function setupStatus() {
+  const s = settings.get();
+  const out = { setupDone: s.setupDone };
+  try {
+    const { stdout } = await run(claudeBinary(), ['auth', 'status'], { timeout: 10000 });
+    const j = JSON.parse(stdout);
+    out.claude = { loggedIn: Boolean(j.loggedIn), method: j.authMethod, hasApiKey: settings.hasSecret('anthropicApiKey') };
+  } catch {
+    out.claude = { loggedIn: false, method: 'unknown', hasApiKey: settings.hasSecret('anthropicApiKey') };
+  }
+  const dir = s.projectDir;
+  out.project = {
+    dir,
+    isHome: path.resolve(dir) === app.getPath('home'),
+    exists: fs.existsSync(dir),
+    hasClaudeMd: fs.existsSync(path.join(dir, 'CLAUDE.md')) || fs.existsSync(path.join(dir, '.claude', 'CLAUDE.md')),
+    isGit: fs.existsSync(path.join(dir, '.git')),
+    memoryFiles: readMemory(dir).files.length,
+  };
+  const servers = userMcpServers(s.excludeMcpServers, { adoAuth: s.adoAuth });
+  out.tools = { servers: Object.keys(servers), connected: (brain.status.mcp || []).filter((m) => m.name !== 'friday').map((m) => ({ name: m.name, status: m.status })) };
+  const hasAdo = Object.values(servers).some((c) => (c.args || []).some((a) => String(a).startsWith('@azure-devops/mcp')));
+  if (hasAdo && s.adoAuth === 'azcli') {
+    try {
+      const { stdout } = await run('az', ['account', 'show', '--query', 'user.name', '-o', 'tsv'], { timeout: 8000 });
+      out.tools.azure = { signedIn: Boolean(stdout.trim()), user: stdout.trim() };
+    } catch {
+      out.tools.azure = { signedIn: false };
+    }
+  }
+  out.voice = {
+    mic: process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted',
+    ears: asr.ready,
+    neural: speaker.neural.ready,
+    neuralFailed: speaker.neural.failed,
+  };
+  return out;
+}
+
 // --- IPC -------------------------------------------------------------------------------------------
 function setupIpc() {
   ipcMain.handle('settings:get', () => ({ ...settings.get(), hasApiKey: settings.hasSecret('anthropicApiKey') }));
@@ -303,6 +348,20 @@ function setupIpc() {
     return true;
   });
   ipcMain.handle('auth:open-login', () => openLoginTerminal());
+  ipcMain.handle('setup:status', () => setupStatus());
+  ipcMain.handle('setup:choose-project', async () => {
+    const r = await dialog.showOpenDialog(panel, { title: 'Your project', message: 'The folder FRIDAY reads: its CLAUDE.md, git history and Claude Code memory.', properties: ['openDirectory'], defaultPath: settings.get('projectDir') });
+    if (r.canceled || !r.filePaths[0]) return setupStatus();
+    settings.update({ projectDir: r.filePaths[0], sessionId: null });
+    await brain.restart();
+    toWindows('settings', settings.get());
+    return setupStatus();
+  });
+  ipcMain.handle('setup:done', () => {
+    settings.update({ setupDone: true });
+    brain.start().catch((e) => log(`brain start: ${e.message}`));
+    return true;
+  });
   const TYPED_CHANNELS = new Set(['text', 'meeting-suggest', 'meeting-summary', 'meeting-explain', 'standup']);
   ipcMain.handle('chat:send', (_e, text, channel = 'text') => companion.typed(String(text).slice(0, 40000), TYPED_CHANNELS.has(channel) ? channel : 'text'));
   ipcMain.handle('chat:reset', () => brain.reset());
@@ -425,6 +484,9 @@ app.whenReady().then(async () => {
   });
 
   if (SNAPSHOT) return snapshot(SNAPSHOT);
+  // Someone who already uses FRIDAY (she has a conversation) never sees the Welcome page.
+  if (!settings.get('setupDone') && settings.get('sessionId')) settings.update({ setupDone: true });
+  if (!settings.get('setupDone')) showPanel('setup');
   // Start the Claude session in the background so the first question is quick.
   brain.start().catch((e) => log(`brain start: ${e.message}`));
   log('FRIDAY started');
@@ -443,7 +505,7 @@ async function snapshot(dir) {
     await wait(900);
     fs.writeFileSync(path.join(dir, `avatar-${st}.png`), (await orb.webContents.capturePage()).toPNG());
   }
-  for (const tab of ['chat', 'meeting', 'settings']) {
+  for (const tab of ['setup', 'chat', 'meeting', 'settings']) {
     showPanel(tab);
     await wait(1200);
     fs.writeFileSync(path.join(dir, `panel-${tab}.png`), (await panel.webContents.capturePage()).toPNG());

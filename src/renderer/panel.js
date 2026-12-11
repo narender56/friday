@@ -36,9 +36,15 @@ function md(src) {
 }
 
 // --- tabs ---------------------------------------------------------------------------------------
+let setupTimer = null;
 function tab(name) {
   document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('on', t.id === `tab-${name}`));
+  clearInterval(setupTimer);
+  if (name === 'setup') {
+    loadSetup();
+    setupTimer = setInterval(loadSetup, 3000); // picks up a sign-in finished in Terminal
+  }
   if (name === 'journal') loadJournal();
   if (name === 'settings') loadSettings();
   if (name === 'chat') $('input').focus();
@@ -227,6 +233,51 @@ const ask = (text) => {
 $('j-review').onclick = () => ask('Review my progress as a developer: read my development journal (journal_read) and my recent work (recent_activity since last week). Tell me honestly what improved, where I still have gaps, and the one thing to focus on next. Note anything new in the journal.');
 $('j-topic').onclick = () => ask('Pick one learning topic for me today, based on my journal and recent work. Why it matters now, in three sentences, and one 20-minute exercise.');
 $('j-feedback').onclick = () => ask('Give me constructive feedback on how I communicated in the last meeting (use meeting_transcript; my lines are "Me"): clarity, structure, confidence, and one concrete phrasing I could have used instead. Be honest.');
+
+// --- first-run setup ---
+function step(id, state, html) {
+  const el = $(id);
+  const b = el.querySelector('.badge');
+  b.className = `badge ${state}`;
+  b.textContent = state === 'ok' ? 'ready' : state === 'todo' ? 'to do' : 'optional';
+  el.querySelector('.detail').innerHTML = html;
+}
+async function loadSetup() {
+  const st = await api.invoke('setup:status');
+  const c = st.claude;
+  step('su-claude', c.loggedIn || c.hasApiKey ? 'ok' : 'todo', c.loggedIn ? `Signed in (${esc(c.method)}).` : c.hasApiKey ? 'Using your API key (kept in the Keychain).' : 'FRIDAY needs your own Claude sign-in once. A browser window opens; come back here afterwards.');
+  $('su-login').hidden = c.loggedIn || c.hasApiKey;
+  $('su-key').hidden = c.loggedIn || c.hasApiKey;
+
+  const p = st.project;
+  const found = [p.hasClaudeMd && 'a CLAUDE.md', p.isGit && 'git history', p.memoryFiles && `${p.memoryFiles} Claude Code memory notes`].filter(Boolean);
+  step('su-project', p.exists && !p.isHome ? 'ok' : 'todo', `<code>${esc(p.dir)}</code><br>${p.isHome ? 'Choose the project you work on: FRIDAY reads its CLAUDE.md, git history and Claude Code memory.' : found.length ? `Found ${found.join(', ')}.` : 'No CLAUDE.md, git history or memory here: she can still read the files.'}`);
+
+  const t = st.tools;
+  const servers = t.servers.length ? `MCP servers from your Claude Code setup: <strong>${t.servers.map(esc).join(', ')}</strong>. She uses only the tools that read.` : 'No MCP servers in <code>~/.claude.json</code>: she works from your files and git. Add servers in Claude Code and she picks them up.';
+  const az = t.azure ? (t.azure.signedIn ? `<br>Azure DevOps signs in through the Azure CLI as ${esc(t.azure.user)}.` : '<br>Azure DevOps needs the Azure CLI signed in: run <code>az login</code> in Terminal.') : '';
+  step('su-tools', t.azure && !t.azure.signedIn ? 'todo' : t.servers.length ? 'ok' : 'info', servers + az);
+
+  const v = st.voice;
+  const mic = v.mic === 'granted' ? 'Microphone allowed.' : 'Microphone not allowed yet: System Settings › Privacy &amp; Security › Microphone (Electron, or FRIDAY).';
+  const models = v.ears && v.neural ? 'Speech and voice models ready.' : 'Downloading the speech and voice models (once, about 210 MB)…';
+  step('su-voice', v.mic === 'granted' && v.ears ? 'ok' : 'todo', `${mic} ${models}${v.ears ? ' Then say <strong>“Friday”</strong>, or press <strong>⌘⇧Space</strong>.' : ''}`);
+}
+$('su-login').onclick = () => api.invoke('auth:open-login');
+$('su-key').onclick = () => {
+  tab('settings');
+  $('s-key-row').hidden = false;
+};
+$('su-folder').onclick = async () => {
+  await api.invoke('setup:choose-project');
+  loadSetup();
+};
+$('su-test').onclick = () => api.send('voice:test');
+$('su-done').onclick = async () => {
+  await api.invoke('setup:done');
+  tab('chat');
+};
+$('s-setup').onclick = () => tab('setup');
 
 // --- voice check ---
 let voiceLog = [];

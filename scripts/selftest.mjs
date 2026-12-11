@@ -57,6 +57,16 @@ t('azure devops tools', () => {
   assert.equal(decide('mcp__azure-devops__wit_work_item', {}).behavior, 'allow');
 });
 
+t('other MCP servers', () => {
+  const ro = (name, ann) => decide(`mcp__github__${name}`, {}, { mcpTools: new Map(ann ? [[`mcp__github__${name}`, ann]] : []) }).behavior;
+  for (const n of ['get_issue', 'list_pull_requests', 'search_code', 'getFileContents', 'listCommits', 'get-me']) assert.equal(ro(n), 'allow', n);
+  for (const n of ['create_issue', 'merge_pull_request', 'add_issue_comment', 'createOrUpdateFile', 'delete_branch', 'send_message', 'push_files', 'get_and_update']) assert.equal(ro(n), 'deny', n);
+  assert.equal(ro('frobnicate', { readOnly: true }), 'allow', 'the server says read-only');
+  assert.equal(ro('get_issue', { readOnly: false }), 'deny', 'the server says it writes');
+  assert.equal(ro('list_things', { readOnly: true, destructive: true }), 'deny', 'destructive wins');
+  assert.equal(ro('frobnicate'), 'deny', 'unknown and unmarked: refused');
+});
+
 // --- wake word ---
 t('wake word', () => {
   assert.deepEqual(detectWake('Friday!', 'friday'), { woke: true, remainder: '' });

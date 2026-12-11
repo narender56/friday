@@ -344,6 +344,33 @@ button.danger {
   border: none;
   color: var(--muted);
 }
+.step {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+.step .detail {
+  margin: 6px 0;
+}
+.badge {
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+}
+.badge.ok {
+  color: rgb(110, 230, 160);
+  border-color: rgba(110, 230, 160, 0.5);
+}
+.badge.todo {
+  color: var(--warn);
+  border-color: rgba(255, 190, 90, 0.5);
+}
+.badge.info {
+  color: var(--muted);
+}
 details summary {
   cursor: pointer;
   color: var(--muted);

@@ -17,6 +17,37 @@
       </nav>
     </header>
 
+    <!-- SETUP (first run, or Settings > Run setup again) -->
+    <section id="tab-setup" class="tab scroll">
+      <h3>Welcome to FRIDAY</h3>
+      <p class="muted">Four quick checks and she is ready. Each one updates by itself as you fix it.</p>
+
+      <div class="step" id="su-claude">
+        <div class="row between"><strong>1 · Claude</strong><span class="badge"></span></div>
+        <p class="detail muted"></p>
+        <div class="row wrap"><button id="su-login" class="primary">Sign in with Claude</button><button id="su-key" class="ghost">Use an API key instead</button></div>
+      </div>
+
+      <div class="step" id="su-project">
+        <div class="row between"><strong>2 · Your project</strong><span class="badge"></span></div>
+        <p class="detail muted"></p>
+        <div class="row"><button id="su-folder" class="primary">Choose folder…</button></div>
+      </div>
+
+      <div class="step" id="su-tools">
+        <div class="row between"><strong>3 · Your tools</strong><span class="badge"></span></div>
+        <p class="detail muted"></p>
+      </div>
+
+      <div class="step" id="su-voice">
+        <div class="row between"><strong>4 · Voice</strong><span class="badge"></span></div>
+        <p class="detail muted"></p>
+        <div class="row"><button id="su-test">Test voice</button></div>
+      </div>
+
+      <div class="row"><span class="grow"></span><button id="su-done" class="primary">Finish</button></div>
+    </section>
+
     <!-- CHAT -->
     <section id="tab-chat" class="tab on">
       <div id="banner" class="banner" hidden></div>
@@ -128,7 +159,7 @@
       <label class="check"><input type="checkbox" id="p-learningTopic" /> A daily learning topic notification (after lunch)</label>
       <p class="muted">FRIDAY never speaks unprompted: a proactive item is one quiet notification you can ignore.</p>
 
-      <div class="row wrap"><button id="s-open-data" class="ghost">Open FRIDAY's folder</button><button id="s-open-logs" class="ghost">Open logs</button></div>
+      <div class="row wrap"><button id="s-setup" class="ghost">Run setup again</button><button id="s-open-data" class="ghost">Open FRIDAY's folder</button><button id="s-open-logs" class="ghost">Open logs</button></div>
     </section>
 
     <script type="module" src="panel.js"></script>

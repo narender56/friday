@@ -32,7 +32,7 @@ brain.on('delta', ({ text }) => {
 });
 brain.on('auth-needed', () => console.error('\n[sign-in needed: run  npm run login]'));
 brain.on('done', async (d) => {
-  for (const l of fs.readFileSync(path.join(dir, 'claude.log'), 'utf8').split('\n')) if (/ tool | model ->/.test(l)) console.error(`  ${l.slice(25, 330)}`);
+  for (const l of fs.readFileSync(path.join(dir, 'claude.log'), 'utf8').split('\n')) if (/ tool | model ->|annotations|mcpServerStatus/.test(l)) console.error(`  ${l.slice(25, 330)}`);
   console.error(`\n[${d.ok ? 'done' : `failed: ${d.error}`} in ${((Date.now() - t0) / 1000).toFixed(1)}s, first words after ${first ? ((first - t0) / 1000).toFixed(1) : '-'}s]`);
   await brain.restart();
   fs.rmSync(dir, { recursive: true, force: true });

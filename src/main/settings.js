@@ -29,6 +29,8 @@ export const DEFAULTS = {
   showCaptions: true,
   // Meeting voice (Stage 5)
   meetingOutputDeviceId: '', // e.g. a virtual device (BlackHole) chosen as the mic in Teams
+  // First run: the Welcome page shows until it is finished
+  setupDone: false,
   // Desktop
   avatar: 'pet', // pet (the fox) | orb
   openAtLogin: false,
