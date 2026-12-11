@@ -16,8 +16,10 @@ let meetingOn = false;
 // --- captions -------------------------------------------------------------------------------
 let captionTimer;
 let reply = '';
-function showCaption(who, text, ms = 6000) {
-  if (!settings.showCaptions || !text) return;
+// Transcripts (what you said, what she says, "Listening…") show only with Settings › Show captions;
+// notices (a permission question, a microphone problem, the sign-in, the first download) always do.
+function showCaption(who, text, ms = 6000, { notice = false } = {}) {
+  if ((!settings.showCaptions && !notice) || !text) return;
   listeningCaption = false;
   caption.innerHTML = '';
   if (who) {
@@ -42,15 +44,17 @@ api.on('ui', (kind, p) => {
     showCaption('FRIDAY', sentences[sentences.length - 1], 0);
   } else if (kind === 'chat:tool') showCaption('', `${p.name}…`, 0);
   else if (kind === 'chat:done' && p.channel === 'voice') showCaption('FRIDAY', reply.trim().split(/(?<=[.!?])\s+/).pop() || (p.ok ? '' : 'Something went wrong.'), 7000);
-  else if (kind === 'caption') showCaption('FRIDAY', p.text, 5000);
-  else if (kind === 'auth:needed') showCaption('FRIDAY', 'I need a Claude sign-in. Right-click me, then Settings.', 10000);
-  else if (kind === 'approval') showCaption('May I?', `${p.summary}. Say yes or no, or answer in the panel.`, 0);
+  else if (kind === 'caption') showCaption('FRIDAY', p.text, 5000, { notice: /microphone|output device|meeting audio|Screen Recording/i.test(p.text) });
+  else if (kind === 'auth:needed') showCaption('FRIDAY', 'I need a Claude sign-in. Right-click me, then Settings.', 10000, { notice: true });
+  else if (kind === 'approval') showCaption('May I?', `${p.summary}?`, 0, { notice: true });
   else if (kind === 'approval:closed') caption.classList.remove('show');
 });
 
+let downloading = false; // the "ready" notice only after a first-start download, never on a normal start
 api.on('asr:progress', (p) => {
-  if (p.done) showCaption('FRIDAY', settings.micMuted ? 'Voice ready. Unmute me to talk.' : 'Voice ready. Say “Friday”.', 4000);
-  else if (p.file?.endsWith('.onnx') && p.progress < 100) showCaption('', `Preparing my ears… ${Math.round(p.progress)}%`, 0);
+  if (p.done && !downloading) return;
+  if (p.done) showCaption('FRIDAY', settings.micMuted ? 'Ready. Unmute me to talk.' : 'Ready. Say “Friday”.', 4000, { notice: true });
+  else if (p.file?.endsWith('.onnx') && p.progress < 100 && (downloading = true)) showCaption('', `Getting ready (first start)… ${Math.round(p.progress)}%`, 0, { notice: true });
 });
 
 // --- state ------------------------------------------------------------------------------------
@@ -71,6 +75,7 @@ api.on('state', setState);
 api.on('settings', (s) => {
   const micChanged = s.micDeviceId !== settings.micDeviceId;
   settings = s;
+  mic.seg?.setSensitivity(settings.micSensitivity);
   if (micChanged && !settings.micMuted) restartMic();
 });
 api.on('meeting:state', (m) => {
@@ -89,6 +94,7 @@ async function startMic() {
   try {
     mic.seg = new Segmenter('mic', onSegment, (rms) => (micLevel = micLevel * 0.8 + Math.min(1, rms * 12) * 0.2), (on) => api.send('audio:speech', on));
     mic.seg.setMode(meetingOn ? 'meeting' : 'standby');
+    mic.seg.setSensitivity(settings.micSensitivity);
     mic.cap = await openCapture(await micStream(settings.micDeviceId), mic.seg);
   } catch (e) {
     mic.cap = null;
@@ -168,6 +174,7 @@ async function next() {
   }
   const url = URL.createObjectURL(new Blob([item.wav], { type: 'audio/wav' }));
   const a = new Audio(url);
+  a.volume = duck;
   current = a;
   try {
     currentEnv = envelope(item.wav);
@@ -192,6 +199,13 @@ api.on('play', (item) => {
   queue.push(item);
   if (!current) next();
 });
+// You talk over her: her voice drops to a murmur until FRIDAY knows whether to stop.
+let duck = 1;
+api.on('audio:duck', (on) => {
+  duck = on ? 0.18 : 1;
+  if (current) current.volume = duck;
+});
+
 api.on('audio:stop', () => {
   queue.length = 0;
   if (current) {

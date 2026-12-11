@@ -459,6 +459,7 @@ app.whenReady().then(async () => {
 
   companion.on('state', (s) => (toWindows('state', s), buildTray()));
   companion.on('capture', (mode) => orb?.webContents.send('capture', mode));
+  companion.on('duck', (on) => orb?.webContents.send('audio:duck', on));
   companion.on('mic', (on) => toWindows('mic', on));
   companion.on('ui', (kind, payload) => {
     toWindows('ui', kind, payload);
@@ -498,6 +499,7 @@ app.whenReady().then(async () => {
   if (!settings.get('setupDone') && settings.get('sessionId')) settings.update({ setupDone: true });
   // FRIDAY as an agent (asks before acting): the web becomes free to read, once, for existing settings.
   if (!settings.get('agentUpgrade')) settings.update({ allowWeb: true, agentUpgrade: true });
+  if (!settings.get('quietOrbUpgrade')) settings.update({ showCaptions: false, micSensitivity: 'max', quietOrbUpgrade: true });
   if (!settings.get('setupDone')) showPanel('setup');
   // Start the Claude session in the background so the first question is quick.
   brain.start().catch((e) => log(`brain start: ${e.message}`));

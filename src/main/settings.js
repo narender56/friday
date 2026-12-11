@@ -23,12 +23,13 @@ export const DEFAULTS = {
   wakeWordEnabled: true,
   micMuted: false,
   micDeviceId: 'default',
+  micSensitivity: 'max', // normal | high | max | ultra: how quiet your voice may be (measured: max hears a soft voice, never starts on a quiet room)
   voice: 'kokoro:af_heart', // 'kokoro:<id>' is a neural voice; any other value is a macOS voice name
   rate: 190, // words per minute for `say`
   speakReplies: true,
   followUp: true, // after a spoken answer, listen a few seconds more without the wake word
   followUpSeconds: 6,
-  showCaptions: true,
+  showCaptions: false, // transcripts under her; notices show anyway
   // Meeting voice (Stage 5)
   meetingOutputDeviceId: '', // e.g. a virtual device (BlackHole) chosen as the mic in Teams
   // First run: the Welcome page shows until it is finished

@@ -46,6 +46,7 @@ export class Asr extends EventEmitter {
 
   // pcm: Float32Array, 16 kHz mono. kind: 'wake' (tiny, fast) | 'full' (base)
   transcribe(pcm, kind = 'full') {
+    pcm = louder(pcm);
     const id = ++this.seq;
     return new Promise((resolve) => {
       this.waiting.set(id, (m) => resolve({ text: HALLUCINATIONS.test(m.text || '') ? '' : m.text || '', ms: m.ms, error: m.error }));
@@ -57,6 +58,25 @@ export class Asr extends EventEmitter {
     this.closing = true;
     return this.worker.terminate();
   }
+}
+
+// Quiet speech is brought up to a normal level before Whisper hears it (a soft "Friday" from
+// across the room otherwise reads as noise). Loud clips are left as they are.
+export function louder(pcm, target = 0.08, maxGain = 12) {
+  let sum = 0;
+  let peak = 0;
+  for (let i = 0; i < pcm.length; i++) {
+    sum += pcm[i] * pcm[i];
+    const a = Math.abs(pcm[i]);
+    if (a > peak) peak = a;
+  }
+  const rms = Math.sqrt(sum / Math.max(1, pcm.length));
+  if (!rms || rms >= target) return pcm;
+  const gain = Math.min(maxGain, target / rms, 0.95 / Math.max(peak, 1e-6));
+  if (gain <= 1.05) return pcm;
+  const out = new Float32Array(pcm.length);
+  for (let i = 0; i < pcm.length; i++) out[i] = pcm[i] * gain;
+  return out;
 }
 
 // --- wake word --------------------------------------------------------------------

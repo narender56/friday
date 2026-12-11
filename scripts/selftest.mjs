@@ -235,6 +235,30 @@ live.push((async () => {
   r2.c.stop();
   n++;
 })());
+live.push((async () => {
+  // talking over her while she speaks
+  const speaking = (r) => r.speaker.emit('clip', { text: 'Yesterday was all billing work, mostly the invoices.' });
+  let r = rig(['stop']);
+  speaking(r);
+  await r.c.segment(seg('barge', 0.6));
+  assert.equal(r.c.audioBusy, false, '"stop" silences her');
+  assert.equal(r.c.state, 'standby');
+  r = rig(['Yesterday was all billing work']);
+  speaking(r);
+  await r.c.segment(seg('barge', 1));
+  assert.equal(r.c.audioBusy, true, 'her own echo does not stop her');
+  r = rig(['What about tomorrow?', 'What about tomorrow?']);
+  speaking(r);
+  await r.c.segment(seg('barge', 1));
+  assert.deepEqual(r.brain.sent, ['What about tomorrow?'], 'talking over her with a new question asks it');
+  r = rig(['No.']);
+  r.c.lastChannel = 'voice';
+  const answer = r.brain.approver({ id: 'a1', tool: 'mcp__friday__open_app', category: 'apps', summary: 'Open Safari' });
+  speaking(r);
+  await r.c.segment(seg('barge', 0.5));
+  assert.equal(await answer, 'deny', '"no" over her question answers it');
+  n++;
+})());
 try {
   await Promise.all(live);
 } catch (e) {

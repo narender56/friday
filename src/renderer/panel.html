@@ -132,6 +132,7 @@
       <div class="grid2">
         <label>Wake word<input id="s-wakeWord" /></label>
         <label>Microphone<select id="s-micDeviceId"></select></label>
+        <label>Microphone sensitivity<select id="s-micSensitivity"><option value="normal">Low: a clear, loud voice</option><option value="high">Medium</option><option value="max">High: a normal, soft voice</option><option value="ultra">Very high: almost a whisper</option></select></label>
         <label>Voice<select id="s-voice"></select></label>
         <label>Speed <span id="s-rate-v"></span><input type="range" id="s-rate" min="140" max="260" step="5" /></label>
       </div>
@@ -139,7 +140,7 @@
       <label class="check"><input type="checkbox" id="s-micMuted" /> Microphone muted</label>
       <label class="check"><input type="checkbox" id="s-speakReplies" /> Speak replies to voice requests</label>
       <label class="check"><input type="checkbox" id="s-followUp" /> After she answers, keep listening for a follow-up (no “Friday” needed)</label>
-      <label class="check"><input type="checkbox" id="s-showCaptions" /> Show captions under the orb</label>
+      <label class="check"><input type="checkbox" id="s-showCaptions" /> Show what you and she say under her (captions)</label>
       <div class="row"><button id="s-test-voice">Test voice</button></div>
       <details id="voice-check">
         <summary>Voice check: what she heard</summary>

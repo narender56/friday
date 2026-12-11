@@ -12,7 +12,7 @@ const SEND = new Set([
   'companion:speak-meeting', 'panel:show', 'capture:timeout', 'voice:test',
 ]);
 const ON = new Set([
-  'state', 'capture', 'play', 'audio:stop', 'mic', 'ui', 'settings', 'status', 'meeting:line', 'meeting:state', 'system-audio', 'asr:progress', 'panel:tab', 'cursor',
+  'state', 'capture', 'play', 'audio:stop', 'audio:duck', 'mic', 'ui', 'settings', 'status', 'meeting:line', 'meeting:state', 'system-audio', 'asr:progress', 'panel:tab', 'cursor',
 ]);
 
 contextBridge.exposeInMainWorld('friday', {

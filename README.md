@@ -43,25 +43,49 @@ npm run ask -- "What did I work on yesterday?"   # one question through the same
 | You | FRIDAY |
 |---|---|
 | say **"Friday"** | "Yes?" and listens for one request |
-| say **"Friday, what did we implement yesterday?"** | answers straight away (no pause needed) |
+| say **"Friday, what did I work on yesterday?"** | answers straight away (no pause needed) |
 | **⌘⇧Space**, or click the orb | push-to-talk: listens for one request |
 | **⌘⇧F**, or double-click the orb | opens the panel (chat, meeting, journal, settings) |
-| **Esc**, **⌘⇧.**, click the orb while she talks, or "Friday, stop" | stops talking and thinking at once |
+| talk over her ("stop", "wait", "no", or a new question) | her voice drops the moment you speak; she stops, or takes your new question |
+| **Esc**, **⌘⇧.**, or click her while she talks | stops talking and thinking at once |
 | **⌘⇧H** | "help me answer" (in meeting mode: from the live transcript) |
 | right-click the orb | mute, minimize to the menu bar, settings |
 | drag the orb | moves it; the place is remembered |
 
-Typed questions get on-screen answers (markdown); spoken questions get a short spoken answer and a caption under the orb.
+Typed questions get on-screen answers (markdown); spoken questions get a short spoken answer (the full text is in the panel; captions under her are off unless you turn them on in Settings › Voice).
 
 **A conversation, not one question at a time.** After a spoken answer she keeps listening for about 6 seconds (the orb shows its listening ring), so a follow-up needs no "Friday". "Thanks", "OK" or "That's all" ends it quietly; silence ends it too. Turn it off in Settings › Voice. She never stops listening while you are still talking.
 
+**A normal speaking voice is enough.** Settings › Voice › *Microphone sensitivity* goes from *Low* (a clear, loud voice) to *Very high* (almost a whisper); *High* is the default. Quiet speech is brought up to a normal level on your Mac before it is recognised.
+
 **She calls on her name only at the start of a sentence** ("Friday, …", "Hey Friday …", "Okay so Friday …"), never "on Friday we shipped it". If she misses you, open **Settings › Voice › Voice check**: it shows what she heard for the last 25 things said (kept in memory only).
 
-Things to try: "Explain work item 12345", "What's blocking me?", "Prepare my daily update", "Help me answer the PO: why did we change the login flow?", "Explain what this developer means by optimistic updates", "Help me understand why we proxy the session endpoints".
+### Things people ask
+
+**About their work**
+- "What did I work on yesterday?" · "Prepare my daily standup update."
+- "What's assigned to me, and what's blocked?" · "Summarize the open pull requests."
+- "Explain issue 482 in two sentences." (from GitHub, Jira, Azure DevOps or whatever MCP servers you use)
+- "Where in the code do we handle sign-in?" · "Why did we choose this database, from the project notes?"
+
+**Understanding and learning**
+- "Explain what a race condition is, with an example from my code."
+- "What does this error mean?" (paste it, or "look at my screen")
+- "Help me explain this technical decision to a non-technical person."
+- "What should I learn next, based on what I've been doing?"
+
+**In meetings** (meeting mode)
+- "Friday, help me answer." · "What did they just decide?" · "Summarize the action items."
+
+**Getting things done** (she asks before each action)
+- "Open the project in VS Code." · "Turn on Do Not Disturb." · "Set the volume to 30%."
+- "Create a notes file on my Desktop with today's meeting summary."
+- "Find the PDF I downloaded this morning and open it."
+- "Look at my screen and tell me what this dialog wants."
 
 ## She acts, with your permission
 
-Ask her to do things, not only to explain them: "open Teams and start a chat with Anna", "rename these screenshots by date", "turn on Dark Mode", "fill this form from my notes", "commit nothing, but show me what changed".
+Ask her to do things, not only to explain them: "open my calendar and tell me what's next", "rename these screenshots by date", "turn on Dark Mode", "draft a reply to this email in Mail", "show me what changed in my project today".
 
 **Reading is free:** your project, the folders in Settings (Documents, Desktop, Downloads and projects to start with), the web, read-only commands and MCP tools that read.
 
@@ -114,7 +138,7 @@ Settings › Proactive: a weekday **morning brief** notification at a time you c
 
 ## Troubleshooting
 
-- **She doesn't hear "Friday"**: open Settings › Voice › **Voice check** and say it again: if nothing appears, the microphone isn't reaching her (orb grey = muted; Settings › Microphone; System Settings › Privacy & Security › Microphone must allow Electron in development, or FRIDAY); if a line appears with other words, she heard you but misunderstood: say her name first, clearly, then a short pause.
+- **She doesn't hear "Friday"**: raise Settings › Voice › *Microphone sensitivity*, or open Settings › Voice › **Voice check** and say it again: if nothing appears, the microphone isn't reaching her (orb grey = muted; Settings › Microphone; System Settings › Privacy & Security › Microphone must allow Electron in development, or FRIDAY); if a line appears with other words, she heard you but misunderstood: say her name first, clearly, then a short pause.
 - **"I need a Claude sign-in"**: `npm run login`, or an API key in Settings.
 - **Azure DevOps answers fail**: FRIDAY starts the `azure-devops` server from its definition in `~/.claude.json`, adding `--authentication azcli` to her own copy, because its default browser sign-in cannot happen in the background. So the Azure CLI must be signed in (`az login`; check with `az account show`). Settings › Claude shows each server's status. `"adoAuth": "inherit"` in FRIDAY's settings.json keeps the server's own sign-in instead.
 - **Slow answers**: `friday.log` has one line per spoken turn with the time to transcribe, to Claude's first words, and to her first sound (no words, only milliseconds).

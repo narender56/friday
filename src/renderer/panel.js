@@ -329,7 +329,7 @@ $('voice-check').addEventListener('toggle', async () => {
 
 // --- settings --------------------------------------------------------------------------------------------
 let s = null;
-const FIELDS = ['actionMode', 'projectDir', 'model', 'voiceModel', 'effort', 'allowWeb', 'wakeWord', 'micDeviceId', 'voice', 'rate', 'wakeWordEnabled', 'micMuted', 'speakReplies', 'followUp', 'showCaptions', 'meetingOutputDeviceId', 'openAtLogin', 'avatar'];
+const FIELDS = ['micSensitivity', 'actionMode', 'projectDir', 'model', 'voiceModel', 'effort', 'allowWeb', 'wakeWord', 'micDeviceId', 'voice', 'rate', 'wakeWordEnabled', 'micMuted', 'speakReplies', 'followUp', 'showCaptions', 'meetingOutputDeviceId', 'openAtLogin', 'avatar'];
 
 async function loadSettings() {
   s = await api.invoke('settings:get');

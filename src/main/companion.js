@@ -1,11 +1,11 @@
 // The companion: turns audio segments and typed text into requests, drives the orb's
 // state (standby, listening, thinking, speaking, muted) and decides what is spoken.
 import { EventEmitter } from 'node:events';
-import { detectWake } from './asr.js';
+import { detectWake, normalize } from './asr.js';
 import { SentenceSplitter } from './tts.js';
 
 export const ACKS = ['Yes?', "I'm here.", 'Go ahead.', "What's up?", 'Listening.'];
-const STOP = /^(stop|cancel|never mind|nevermind|be quiet|shut up|that's enough|thanks that's all|thank you that's all|go to sleep)\.?$/i;
+const STOP = /^(stop|stop it|cancel|never mind|nevermind|be quiet|quiet|shut up|enough|that's enough|ok(ay)? stop|thanks that's all|thank you that's all|go to sleep|hold on|wait|pause)[.!]*$/i;
 const SPOKEN_CHANNELS = new Set(['voice']);
 // Answers to "May I ...?"
 const YES = /^(yes|yeah|yep|yup|sure|ok(ay)?|go ahead|go for it|do it|please( do)?|allow( it)?|fine|go|sounds good|correct|absolutely|of course|alright|right)\b/i;
@@ -53,7 +53,10 @@ export class Companion extends EventEmitter {
       this.#maybeIdle();
     });
     brain.on('auth-needed', () => this.emit('ui', 'auth:needed', {}));
-    speaker.on('clip', () => {
+    speaker.on('clip', ({ text }) => {
+      // What she says, to tell her own echo apart from you talking over her.
+      this.spoken = [...(this.spoken || []).filter((s) => Date.now() - s.at < 20000), { text, at: Date.now() }];
+      if (this.state !== 'listening' && !this.meeting.active) this.emit('capture', 'barge');
       const tt = this.turnTiming;
       if (tt?.claudeMs && !tt.done) {
         tt.done = true;
@@ -90,6 +93,8 @@ export class Companion extends EventEmitter {
   // The orb window reports that its playback queue ran dry.
   audioIdle() {
     this.audioBusy = false;
+    this.emit('duck', false);
+    if (this.state !== 'listening' && !this.meeting.active) this.emit('capture', 'standby');
     if (this.listenAfterSpeech) {
       this.listenAfterSpeech = false;
       if (this.voiceApproval) return this.listen({ followUp: true, keepBusy: true });
@@ -125,6 +130,12 @@ export class Companion extends EventEmitter {
   // The orb window heard speech start or end. While you talk, the listening window never closes.
   speech(active) {
     this.speechActive = active;
+    // You started talking while she speaks: her voice drops at once, the words decide the rest.
+    if (active && this.audioBusy && !this.meeting.active) {
+      this.emit('duck', true);
+      clearTimeout(this.unduckTimer);
+      this.unduckTimer = setTimeout(() => this.emit('duck', false), 4000);
+    }
     if (this.state !== 'listening') return;
     if (active) clearTimeout(this.listenTimer);
     else this.#armListenTimer(4000); // the segment is on its way; a safety net if it was too short to send
@@ -210,6 +221,7 @@ export class Companion extends EventEmitter {
 
     if (this.meeting.active) return this.#meetingSegment({ pcm, source });
     if (source !== 'mic') return;
+    if (purpose === 'barge' || (this.audioBusy && this.state !== 'listening')) return this.#bargeIn(pcm, seconds);
 
     if (purpose === 'command' || this.state === 'listening') {
       const followUp = this.inFollowUp;
@@ -287,6 +299,50 @@ export class Companion extends EventEmitter {
     if (remainder.split(' ').filter(Boolean).length >= 2) return this.#command(remainder, 'voice');
     this.speaker.say(ACKS[Math.floor(Math.random() * ACKS.length)]);
     this.listen();
+  }
+
+  // Words heard while she was speaking: her own voice leaking back, or you talking over her.
+  #isEcho(text) {
+    const said = new Set(normalize((this.spoken || []).map((s) => s.text).join(' ')).split(' '));
+    const words = normalize(text).split(' ').filter(Boolean); // short answers count too: "no", "ok"
+    if (!words.length) return true;
+    return words.filter((w) => said.has(w)).length / words.length >= 0.6;
+  }
+
+  async #bargeIn(pcm, seconds) {
+    const { text } = await this.asr.transcribe(pcm, 'wake');
+    if (!text || this.#isEcho(text)) {
+      this.#note({ seconds, text, result: 'ignored' });
+      clearTimeout(this.unduckTimer);
+      return this.emit('duck', false);
+    }
+    this.#note({ seconds, text, result: 'interrupt' });
+    clearTimeout(this.unduckTimer);
+    this.speaker.stop(); // silent at once; the reply text stays in the panel
+    this.splitter.flush();
+    this.audioBusy = false;
+    this.emit('duck', false);
+    const plain = text.trim();
+    // Talking over her question ("I'd like to ... Is that OK?") answers it.
+    if (this.voiceApproval) {
+      const id = this.voiceApproval;
+      if (NO.test(plain)) return this.answerApproval(id, 'deny');
+      if (YES.test(plain) || YES_ALL.test(plain)) return this.answerApproval(id, YES_ALL.test(plain) ? 'allow-session' : 'allow');
+      this.speaker.say('Sorry, yes or no?');
+      this.listenAfterSpeech = true;
+      return;
+    }
+    const { woke, remainder } = detectWake(plain, this.settings.get('wakeWord'));
+    const rest = woke ? remainder : plain;
+    if (STOP.test(rest) || NO.test(rest) || !rest) {
+      this.stop();
+      return rest ? undefined : this.listen(); // "Friday" alone: she listens
+    }
+    // Anything else is your next request: the better model writes it down.
+    this.stop();
+    const full = await this.asr.transcribe(pcm, 'full');
+    const again = detectWake(full.text, this.settings.get('wakeWord'));
+    return this.#command(again.woke ? again.remainder : full.text || rest, 'voice');
   }
 
   // The last wake checks, in memory only (Settings › Voice check), to see what she heard.

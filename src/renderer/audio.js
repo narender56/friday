@@ -20,8 +20,17 @@ const FRAME = 320; // 20 ms
 // Per mode: how long a pause ends a segment, and the longest segment.
 const MODES = {
   standby: { hang: 35, max: 500 },
+  barge: { hang: 18, max: 300 }, // while she speaks: a short pause is enough to hear "stop"
   command: { hang: 32, max: 1500 }, // 640 ms of silence ends a request
   meeting: { hang: 40, max: 1000 },
+};
+
+// How loud speech must be (RMS) before she listens: x the room's noise floor, and at least min.
+export const SENSITIVITY = {
+  normal: { mult: 3, min: 0.014 },
+  high: { mult: 2.4, min: 0.008 },
+  max: { mult: 2, min: 0.005 },
+  ultra: { mult: 1.6, min: 0.0015 },
 };
 
 export class Segmenter {
@@ -30,8 +39,9 @@ export class Segmenter {
     this.onSegment = onSegment;
     this.onLevel = onLevel;
     this.onSpeech = onSpeech; // (true) when speech starts, (false) when the segment ends
+    this.sens = SENSITIVITY.high;
     this.mode = 'standby';
-    this.floor = 0.006;
+    this.floor = 0.002;
     this.pending = new Float32Array(0);
     this.preroll = [];
     this.frames = [];
@@ -39,6 +49,10 @@ export class Segmenter {
     this.loud = 0;
     this.quiet = 0;
     this.voiced = 0;
+  }
+
+  setSensitivity(level) {
+    this.sens = SENSITIVITY[level] || SENSITIVITY.high;
   }
 
   setMode(mode) {
@@ -60,17 +74,19 @@ export class Segmenter {
     for (let i = 0; i < f.length; i++) sum += f[i] * f[i];
     const rms = Math.sqrt(sum / f.length);
     this.onLevel?.(rms);
-    const threshold = Math.max(this.floor * 3, 0.014);
+    const threshold = Math.max(this.floor * this.sens.mult, this.sens.min);
     const speech = rms > threshold;
     const frame = Float32Array.from(f);
     const { hang, max } = MODES[this.mode] || MODES.standby;
 
     if (!this.inSpeech) {
-      this.floor = Math.min(0.05, Math.max(0.002, this.floor * 0.995 + rms * 0.005));
+      // The room's noise level: follows a quieter room quickly, a louder one slowly.
+      const k = rms < this.floor ? 0.08 : 0.004;
+      this.floor = Math.min(0.05, Math.max(0.0008, this.floor * (1 - k) + rms * k));
       this.preroll.push(frame);
       if (this.preroll.length > 15) this.preroll.shift();
       this.loud = speech ? this.loud + 1 : 0;
-      if (this.loud >= 4) {
+      if (this.loud >= 3) {
         this.inSpeech = true;
         this.frames = [...this.preroll];
         this.preroll = [];
@@ -96,7 +112,7 @@ export class Segmenter {
     this.loud = 0;
     this.voiced = 0;
     this.onSpeech?.(false);
-    if (voiced < 12) return; // under ~240 ms of voice: a click or a cough
+    if (voiced < 9) return; // under ~180 ms of voice: a click or a cough
     const pcm = new Float32Array(frames.length * FRAME);
     frames.forEach((fr, k) => pcm.set(fr, k * FRAME));
     this.onSegment({ pcm, source: this.source, purpose: this.mode, seconds: pcm.length / RATE });
